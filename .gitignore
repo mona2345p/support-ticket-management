@@ -1,0 +1,37 @@
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+*.env
+
+# Credentials, tokens, and keys
+*.pem
+*.key
+*.pfx
+*.p12
+.npmrc
+credentials.json
+credentials.yml
+credentials.yaml
+
+# Dependencies and generated artifacts
+node_modules/
+vendor/
+bun.lock
+
+# OpenCode local/sensitive configuration
+.opencode/opencode.json
+.opencode/opencode.jsonc
+.opencode/auth.json
+.opencode/config.json
+.opencode/.env
+.opencode/local-*
+.opencode/agents/*/local-*
+
+# Editor and OS metadata
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
