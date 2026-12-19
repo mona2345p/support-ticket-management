@@ -29,9 +29,23 @@ bun.lock
 .opencode/agents/*/local-*
 
 # Editor and OS metadata
-.vscode/*
-!.vscode/settings.json
-!.vscode/extensions.json
+.vscode/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Runtime storage and user uploads
+/storage/**
+!/storage/**/
+!/storage/**/.gitignore
+
+# Build and test artifacts
+/public/build/
+/public/hot
+/bootstrap/cache/*.php
+/.phpunit.cache/
+
+# Local OpenCode configuration
+/opencode.json
+/opencode.json.bak
+/opencode.backup.json
