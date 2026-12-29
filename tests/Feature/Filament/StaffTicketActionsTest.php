@@ -122,7 +122,7 @@ it('uploads ticket-level attachments from the staff ticket page', function () {
 
 it('changes status, records history, and refreshes the viewed ticket', function () {
     $admin = ($this->makeActor)('Admin');
-    $ticket = ($this->makeTicket)();
+    $ticket = ($this->makeTicket)(($this->makeActor)('Agent'));
 
     $this->actingAs($admin);
     Filament::setCurrentPanel(Filament::getPanel('admin'));
@@ -140,17 +140,43 @@ it('changes status, records history, and refreshes the viewed ticket', function 
         ->and($component->instance()->getRecord()->status)->toBe(TicketStatus::InProgress);
 });
 
-it('offers only transition-map targets and hides closing from Agents', function () {
-    $department = Department::factory()->create();
+it('offers each role only the status changes it can make', function (
+    string $roleName,
+    TicketStatus $status,
+    bool $assigned,
+    array $expected
+) {
     $agent = ($this->makeActor)('Agent');
-    $agent->departments()->attach($department);
+    $ticket = ($this->makeTicket)($assigned ? $agent : null);
+    $ticket->forceFill(['status' => $status])->save();
+    $agent->departments()->attach($ticket->department_id);
+    $actor = $roleName === 'Agent' ? $agent : ($this->makeActor)($roleName);
+
+    if ($roleName === 'Supervisor') {
+        $actor->departments()->attach($ticket->department_id);
+    }
+
+    expect(app(ChangeTicketStatus::class)->allowedTargetStatuses($ticket, $actor))->toBe($expected);
+})->with([
+    'Agent on New' => ['Agent', TicketStatus::New, true, ['In Progress', 'Resolved']],
+    'Agent on Resolved' => ['Agent', TicketStatus::Resolved, true, []],
+    'Agent on Closed' => ['Agent', TicketStatus::Closed, true, []],
+    'Supervisor on New' => ['Supervisor', TicketStatus::New, true, []],
+    'Supervisor on Resolved' => ['Supervisor', TicketStatus::Resolved, true, ['Closed', 'In Progress', 'Pending Response']],
+    'Supervisor on unassigned Closed' => ['Supervisor', TicketStatus::Closed, false, ['Pending Response']],
+    'Admin on New' => ['Admin', TicketStatus::New, true, ['In Progress', 'Resolved']],
+    'Admin on unassigned New' => ['Admin', TicketStatus::New, false, ['Resolved']],
+]);
+
+it('explains when no status change is available', function () {
+    $agent = ($this->makeActor)('Agent');
     $ticket = ($this->makeTicket)($agent);
     $ticket->forceFill(['status' => TicketStatus::Resolved])->save();
 
-    $targets = app(ChangeTicketStatus::class)->allowedTargetStatuses($ticket, $agent);
+    $this->actingAs($agent);
+    Filament::setCurrentPanel(Filament::getPanel('agent'));
 
-    expect($targets)->toContain(
-        TicketStatus::InProgress->value,
-        TicketStatus::PendingResponse->value
-    )->not->toContain(TicketStatus::Closed->value);
+    Livewire::test(AgentViewTicket::class, ['record' => $ticket->id])
+        ->mountAction('change_status')
+        ->assertMountedActionModalSee('No status change is available to you for this ticket.');
 });

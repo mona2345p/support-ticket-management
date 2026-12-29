@@ -79,16 +79,17 @@ class TicketResource extends Resource
                     ->options(self::statusOptions())
                     ->required()
                     ->default(TicketStatus::New->value)
-                    ->native(false),
+                    ->native(false)
+                    ->live(),
                 Select::make('assignee_user_id')
                     ->label('Assignee')
                     ->options(fn (Get $get): array => self::assigneeOptions(
                         filled($get('department_id')) ? (int) $get('department_id') : null
                     ))
                     ->searchable()
-                    ->nullable()
+                    ->required(fn (Get $get): bool => $get('status') === TicketStatus::InProgress->value)
                     ->native(false)
-                    ->helperText('Optional. Only active Agents in the selected department can be assigned.'),
+                    ->helperText('Required for In Progress. Only active Agents in the selected department can be assigned.'),
             ]);
     }
 

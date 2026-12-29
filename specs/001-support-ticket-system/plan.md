@@ -59,7 +59,7 @@ No violations identified. Complexity tracking is not applicable.
 | Departments and Supervisor assignments | Manage | Read-only, assigned | View on assigned tickets | View only when allowed for own ticket |
 | Tickets | All | Assigned departments | Assigned only | Own only |
 | Assignment/reassignment | Any eligible department | Assigned departments only | None | None |
-| Ticket status | All allowed transitions | All allowed transitions in scope | Allowed transitions on assigned tickets except closing | None |
+| Ticket status (`In Progress` always requires an assigned Agent) | All allowed transitions | Close and reopen in scope | Start, progress, and resolve assigned tickets; no closing or reopening | None |
 | History | View | View in scope | View on assigned tickets | Own creation/status history only; no staff-only events or internal note content |
 | Dashboards | System metrics | Department metrics | Assigned metrics | Own metrics |
 | Reports | System-wide reports | Assigned-department reports | Assigned-ticket reports | None |

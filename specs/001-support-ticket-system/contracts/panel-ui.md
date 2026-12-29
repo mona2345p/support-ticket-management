@@ -25,7 +25,7 @@ Describe user-facing panel behavior and ownership. UI filtering mirrors server a
 | Departments and Supervisor assignments | Manage | Read-only, assigned | View on assigned tickets | View only when allowed for own ticket |
 | Tickets | All | Assigned departments | Assigned only | Own only |
 | Assignment/reassignment | Any eligible department | Assigned departments only | None | None |
-| Status changes | All allowed transitions | All allowed transitions in scope | Allowed transitions on assigned tickets except closing | None |
+| Status changes | All allowed transitions | Close and reopen in scope | Start, progress, and resolve assigned tickets; no closing or reopening | None |
 | History | View | View in scope | View on assigned tickets | Own creation/status history only; no staff-only events or internal note content |
 | Reports | System-wide reports | Assigned-department reports | Assigned-ticket reports | None |
 | Exports | All tickets, customer directory/customer records, system-wide reports | Scoped tickets and assigned-department reports only; no customer records | Assigned tickets and assigned-ticket reports only; no customer lists | Own tickets and customer-visible fields only; no internal notes or customer records |
@@ -47,7 +47,8 @@ Describe user-facing panel behavior and ownership. UI filtering mirrors server a
 - Admin alone creates and maintains Customer records, customer login accounts, and CustomerAccounts through the Admin Panel; the sole exception is the public Customer Panel Register flow, which always creates a Pending CustomerAccount.
 - Admin alone creates, edits, deletes departments and assigns Supervisors; Supervisor department views are read-only.
 - Admin and Supervisor may assign tickets only to active Agents in the ticket's department; Agents never see assignment controls.
-- Agents may set assigned tickets to `Resolved` without Supervisor approval when the transition map permits; Agents cannot close tickets.
+- Agents may set assigned tickets to `Resolved` without Supervisor approval when the transition map permits; Agents cannot close or reopen tickets.
+- Admin and Supervisor create forms require an assignee when the status is `In Progress`; the Agent create form offers `New` only. Status controls offer only the changes the user can make, and never `In Progress` on an unassigned ticket.
 - Supervisors and Agents cannot create or edit Customer records or customer login accounts.
 - Only the Admin Panel exposes customer directory/customer-record exports. Report exports are system-wide for Admin, assigned-department for Supervisor, and assigned-ticket for Agent; Customer has no report export. No panel exposes internal notes in customer exports.
 
@@ -83,7 +84,7 @@ Describe user-facing panel behavior and ownership. UI filtering mirrors server a
 - Supervisor first-ticket creation can select an Active customer with no prior tickets in an assigned department without creating or editing a customer record.
 - Exports follow the role matrix: Admin-only customer records, Agent assigned-ticket reports, and no customer internal notes or restricted fields.
 - Pending CustomerAccounts and inactive Users cannot access the Customer Panel or submit tickets.
-- Status actions obey the complete transition map and role permissions, including Agent resolution without Supervisor approval and Agent close denial.
+- Status actions obey the complete transition map and role permissions, including Agent resolution without Supervisor approval, Agent close and reopen denial, Supervisor limits to closing and reopening, and the assigned-Agent requirement for `In Progress`.
 - Customer-visible reply and status notifications appear in the Customer Panel; staff notifications appear only for authorized recipients and never for the actor.
 - Attachment uploads enforce size, format, MIME, and signature rules.
 - Assignment and status conflicts show a conflict message rather than overwriting accepted data.

@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\AssignTicket;
 use App\Actions\ChangeTicketStatus;
 use App\Enums\TicketStatus;
 use App\Events\TicketStatusChanged;
@@ -112,10 +113,11 @@ it('accepts every transition in the domain map for Admin', function (
     TicketStatus $to
 ) {
     $admin = ($this->makeActor)('Admin');
+    $department = Department::factory()->create();
     $ticket = ($this->makeTicket)(
         Customer::factory()->create(),
-        Department::factory()->create(),
-        null,
+        $department,
+        ($this->makeAgent)($department),
         $from
     );
     $originalVersion = $ticket->version;
@@ -191,7 +193,7 @@ it('allows an Agent to resolve an assigned ticket without Supervisor approval', 
     TicketStatus::PendingResponse,
 ]);
 
-it('allows an Agent to reopen an assigned resolved or closed ticket', function (
+it('denies an Agent from reopening an assigned resolved or closed ticket', function (
     TicketStatus $from,
     TicketStatus $to
 ) {
@@ -206,15 +208,17 @@ it('allows an Agent to reopen an assigned resolved or closed ticket', function (
 
     $this->actingAs($agent);
 
-    $reopened = app(ChangeTicketStatus::class)->execute([
+    expect(fn () => app(ChangeTicketStatus::class)->execute([
         'ticket_id' => $ticket->id,
         'status' => $to->value,
         'expected_version' => $ticket->version,
-    ], $agent);
+    ], $agent))->toThrow(AuthorizationException::class);
 
-    expect($reopened->status)->toBe($to)
-        ->and($reopened->version)->toBe(1)
-        ->and(TicketActivity::query()->where('ticket_id', $ticket->id)->count())->toBe(1);
+    $freshTicket = Ticket::withoutGlobalScopes()->findOrFail($ticket->id);
+
+    expect($freshTicket->status)->toBe($from)
+        ->and($freshTicket->version)->toBe(0)
+        ->and(TicketActivity::query()->where('ticket_id', $ticket->id)->count())->toBe(0);
 })->with([
     'resolved to in progress' => [TicketStatus::Resolved, TicketStatus::InProgress],
     'resolved to pending response' => [TicketStatus::Resolved, TicketStatus::PendingResponse],
@@ -245,7 +249,7 @@ it('denies an Agent from closing a resolved assigned ticket', function () {
         ->and(TicketActivity::query()->where('ticket_id', $ticket->id)->count())->toBe(0);
 });
 
-it('allows a Supervisor to change status within an assigned department', function () {
+it('allows a Supervisor to close a resolved ticket within an assigned department', function () {
     $department = Department::factory()->create();
     $supervisor = ($this->makeActor)('Supervisor');
     $supervisor->departments()->attach($department);
@@ -254,18 +258,18 @@ it('allows a Supervisor to change status within an assigned department', functio
         Customer::factory()->create(),
         $department,
         null,
-        TicketStatus::New
+        TicketStatus::Resolved
     );
 
     $this->actingAs($supervisor);
 
     $updated = app(ChangeTicketStatus::class)->execute([
         'ticket_id' => $ticket->id,
-        'status' => TicketStatus::InProgress->value,
+        'status' => TicketStatus::Closed->value,
         'expected_version' => $ticket->version,
     ], $supervisor);
 
-    expect($updated->status)->toBe(TicketStatus::InProgress);
+    expect($updated->status)->toBe(TicketStatus::Closed);
 });
 
 it('denies staff from changing status outside their ticket scope', function (string $roleName) {
@@ -322,6 +326,151 @@ it('denies a Customer from changing status on their own ticket', function () {
 
     expect(Ticket::withoutGlobalScopes()->findOrFail($ticket->id)->status)->toBe(TicketStatus::New)
         ->and(TicketActivity::query()->where('ticket_id', $ticket->id)->count())->toBe(0);
+});
+
+it('rejects moving an unassigned ticket to In Progress', function (string $roleName, TicketStatus $from) {
+    Event::fake([TicketStatusChanged::class]);
+
+    $department = Department::factory()->create();
+    $actor = ($this->makeActor)($roleName);
+
+    if ($roleName === 'Supervisor') {
+        $actor->departments()->attach($department);
+    }
+
+    $ticket = ($this->makeTicket)(Customer::factory()->create(), $department, null, $from);
+
+    $this->actingAs($actor);
+
+    expect(fn () => app(ChangeTicketStatus::class)->execute([
+        'ticket_id' => $ticket->id,
+        'status' => TicketStatus::InProgress->value,
+        'expected_version' => $ticket->version,
+    ], $actor))->toThrow(ValidationException::class, 'Assign an Agent before moving this ticket to In Progress.');
+
+    $freshTicket = Ticket::withoutGlobalScopes()->findOrFail($ticket->id);
+
+    expect($freshTicket->status)->toBe($from)
+        ->and($freshTicket->version)->toBe(0)
+        ->and(TicketActivity::query()->where('ticket_id', $ticket->id)->count())->toBe(0)
+        ->and(app(ChangeTicketStatus::class)->allowedTargetStatuses($ticket, $actor))
+        ->not->toContain(TicketStatus::InProgress->value);
+
+    Event::assertNotDispatched(TicketStatusChanged::class);
+})->with([
+    'Admin from New' => ['Admin', TicketStatus::New],
+    'Admin from Pending Response' => ['Admin', TicketStatus::PendingResponse],
+    'Admin from Resolved' => ['Admin', TicketStatus::Resolved],
+    'Admin from Closed' => ['Admin', TicketStatus::Closed],
+    'Supervisor from Resolved' => ['Supervisor', TicketStatus::Resolved],
+    'Supervisor from Closed' => ['Supervisor', TicketStatus::Closed],
+]);
+
+it('allows reopening an unassigned ticket to Pending Response', function (string $roleName, TicketStatus $from) {
+    $department = Department::factory()->create();
+    $actor = ($this->makeActor)($roleName);
+
+    if ($roleName === 'Supervisor') {
+        $actor->departments()->attach($department);
+    }
+
+    $ticket = ($this->makeTicket)(Customer::factory()->create(), $department, null, $from);
+
+    $this->actingAs($actor);
+
+    $reopened = app(ChangeTicketStatus::class)->execute([
+        'ticket_id' => $ticket->id,
+        'status' => TicketStatus::PendingResponse->value,
+        'expected_version' => $ticket->version,
+    ], $actor);
+
+    expect($reopened->status)->toBe(TicketStatus::PendingResponse)
+        ->and($reopened->assignee_user_id)->toBeNull();
+})->with(['Admin', 'Supervisor'])->with([TicketStatus::Resolved, TicketStatus::Closed]);
+
+it('allows only the assigned Agent, not the Supervisor, to progress a ticket', function (
+    TicketStatus $from,
+    TicketStatus $to
+) {
+    $department = Department::factory()->create();
+    $agent = ($this->makeAgent)($department);
+    $supervisor = ($this->makeActor)('Supervisor');
+    $supervisor->departments()->attach($department);
+    $ticket = ($this->makeTicket)(Customer::factory()->create(), $department, $agent, $from);
+    $attributes = [
+        'ticket_id' => $ticket->id,
+        'status' => $to->value,
+        'expected_version' => $ticket->version,
+    ];
+
+    $this->actingAs($supervisor);
+
+    expect(fn () => app(ChangeTicketStatus::class)->execute($attributes, $supervisor))
+        ->toThrow(AuthorizationException::class)
+        ->and(app(ChangeTicketStatus::class)->allowedTargetStatuses($ticket, $supervisor))->toBe([])
+        ->and(TicketActivity::query()->where('ticket_id', $ticket->id)->count())->toBe(0);
+
+    $this->actingAs($agent);
+
+    expect(app(ChangeTicketStatus::class)->allowedTargetStatuses($ticket, $agent))->toContain($to->value)
+        ->and(app(ChangeTicketStatus::class)->execute($attributes, $agent)->status)->toBe($to);
+})->with(array_slice(t044AllowedTransitions(), 0, 6));
+
+it('allows a Supervisor to close and reopen only within assigned departments', function (
+    TicketStatus $from,
+    TicketStatus $to
+) {
+    $department = Department::factory()->create();
+    $agent = ($this->makeAgent)($department);
+    $supervisor = ($this->makeActor)('Supervisor');
+    $supervisor->departments()->attach($department);
+    $outsideSupervisor = ($this->makeActor)('Supervisor');
+    $outsideSupervisor->departments()->attach(Department::factory()->create());
+    $ticket = ($this->makeTicket)(Customer::factory()->create(), $department, $agent, $from);
+    $attributes = [
+        'ticket_id' => $ticket->id,
+        'status' => $to->value,
+        'expected_version' => $ticket->version,
+    ];
+
+    $this->actingAs($outsideSupervisor);
+
+    expect(fn () => app(ChangeTicketStatus::class)->execute($attributes, $outsideSupervisor))
+        ->toThrow(AuthorizationException::class);
+
+    $this->actingAs($supervisor);
+
+    expect(app(ChangeTicketStatus::class)->execute($attributes, $supervisor)->status)->toBe($to);
+})->with(array_slice(t044AllowedTransitions(), 6));
+
+it('moves progression rights to the new Agent on reassignment', function () {
+    $department = Department::factory()->create();
+    $admin = ($this->makeActor)('Admin');
+    $previousAgent = ($this->makeAgent)($department);
+    $newAgent = ($this->makeAgent)($department);
+    $ticket = ($this->makeTicket)(Customer::factory()->create(), $department, $previousAgent, TicketStatus::New);
+
+    $this->actingAs($admin);
+
+    $ticket = app(AssignTicket::class)->execute([
+        'ticket_id' => $ticket->id,
+        'assignee_user_id' => $newAgent->id,
+        'expected_version' => $ticket->version,
+    ], $admin);
+    $attributes = [
+        'ticket_id' => $ticket->id,
+        'status' => TicketStatus::InProgress->value,
+        'expected_version' => $ticket->version,
+    ];
+
+    $this->actingAs($previousAgent);
+
+    expect(fn () => app(ChangeTicketStatus::class)->execute($attributes, $previousAgent))
+        ->toThrow(AuthorizationException::class);
+
+    $this->actingAs($newAgent);
+
+    expect(app(ChangeTicketStatus::class)->execute($attributes, $newAgent)->status)->toBe(TicketStatus::InProgress);
 });
 
 it('rejects stale versions without overwriting the accepted change', function () {

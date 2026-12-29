@@ -218,7 +218,7 @@ it('allows an Agent to resolve an assigned ticket without Supervisor approval', 
     TicketStatus::PendingResponse,
 ]);
 
-it('allows an Agent to reopen a resolved or closed ticket', function (TicketStatus $from, TicketStatus $to) {
+it('denies an Agent from reopening a resolved or closed ticket', function (TicketStatus $from, TicketStatus $to) {
     $department = Department::factory()->create();
     $agent = ($this->makeAgent)($department);
     $ticket = ($this->makeTicket)(
@@ -230,22 +230,14 @@ it('allows an Agent to reopen a resolved or closed ticket', function (TicketStat
 
     $this->actingAs($agent);
 
-    $reopened = app(ChangeTicketStatus::class)->execute([
+    expect(fn () => app(ChangeTicketStatus::class)->execute([
         'ticket_id' => $ticket->id,
         'status' => $to->value,
         'expected_version' => $ticket->version,
-    ], $agent);
+    ], $agent))->toThrow(AuthorizationException::class);
 
-    $activity = TicketActivity::query()
-        ->where('ticket_id', $ticket->id)
-        ->latest('created_at')
-        ->first();
-
-    expect($reopened->status)->toBe($to)
-        ->and(Ticket::query()->findOrFail($ticket->id)->status)->toBe($to)
-        ->and($activity)->not->toBeNull()
-        ->and($activity->actor_user_id)->toBe($agent->id)
-        ->and($activity->created_at)->not->toBeNull();
+    expect(Ticket::query()->findOrFail($ticket->id)->status)->toBe($from)
+        ->and(TicketActivity::query()->where('ticket_id', $ticket->id)->count())->toBe(0);
 })->with([
     'resolved to in progress' => [TicketStatus::Resolved, TicketStatus::InProgress],
     'resolved to pending response' => [TicketStatus::Resolved, TicketStatus::PendingResponse],

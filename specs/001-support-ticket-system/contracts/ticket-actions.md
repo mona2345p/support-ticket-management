@@ -10,10 +10,10 @@ Define inputs, preconditions, outputs, and side effects for shared domain action
 ## CreateTicket
 
 - **Input**: title, description, customer id, department id, priority, due date, optional initial status, optional assignee, actor.
-- **Preconditions**: Actor is authorized to create tickets; customer, department, and optional assignee satisfy the creation matrix in [authorization.md](./authorization.md); a Supervisor may create for any Active customer in an assigned department, including one with no prior tickets, using only minimum customer information, and cannot create or edit customer records or login accounts; required fields valid; due date not in the past; initial status is `New` for Customers and `New` or `In Progress` for staff; optional assignee is an active Agent in the ticket's department. Only Admin and Supervisor may set an initial assignee. Agent-created tickets remain unassigned.
+- **Preconditions**: Actor is authorized to create tickets; customer, department, and optional assignee satisfy the creation matrix in [authorization.md](./authorization.md); a Supervisor may create for any Active customer in an assigned department, including one with no prior tickets, using only minimum customer information, and cannot create or edit customer records or login accounts; required fields valid; due date not in the past; initial status is `New` for Customers and `New` or `In Progress` for staff; optional assignee is an active Agent in the ticket's department and is required when the initial status is `In Progress`. Only Admin and Supervisor may set an initial assignee. Agent-created tickets remain unassigned and therefore start at `New`.
 - **Output**: Persisted Ticket with `version = 0`. Customer submissions force status `New`; staff submissions reject `Pending Response`, `Resolved`, and `Closed`.
 - **Side effects**: Immutable creation activity; assignment notification when an assignee is set; relevant Supervisor notification for ticket creation.
-- **Invariants**: No separate Admin ticket approval for customer submissions; Customer creates only for self; Agent cannot assign; Supervisor cannot create outside assigned departments; Supervisor first-ticket creation does not create or edit customer records or login accounts; creation cannot bypass initial-status rules.
+- **Invariants**: No separate Admin ticket approval for customer submissions; Customer creates only for self; Agent cannot assign; Supervisor cannot create outside assigned departments; Supervisor first-ticket creation does not create or edit customer records or login accounts; creation cannot bypass initial-status rules; no ticket is created as `In Progress` without an eligible assigned Agent, for any role.
 
 ## AssignTicket
 
@@ -26,10 +26,10 @@ Define inputs, preconditions, outputs, and side effects for shared domain action
 ## ChangeTicketStatus
 
 - **Input**: ticket id, target status, expected version, actor.
-- **Preconditions**: Actor is Admin, Supervisor, or Agent; ticket is in the actor's visibility scope; target is one of the five declared statuses; source/target pair is listed in the domain transition map; role-specific permissions in authorization.md are satisfied; reopening rules respected; expected version matches the stored ticket version inside the transaction.
+- **Preconditions**: Actor is Admin, Supervisor, or Agent; ticket is in the actor's visibility scope; target is one of the five declared statuses; source/target pair is listed in the domain transition map; role-specific permissions in authorization.md are satisfied; reopening rules respected; the ticket has an assigned Agent when the target is `In Progress`; expected version matches the stored ticket version inside the transaction.
 - **Output**: Updated Ticket status and incremented version.
 - **Side effects**: Immutable status activity with before/after; domain events for staff and customer status notifications.
-- **Invariants**: Customers cannot change status; Agent cannot close; Agent may set `Resolved` without Supervisor approval; same-status writes, undeclared transitions, unscoped tickets, and stale versions are rejected; concurrent updates never silently discard an accepted change.
+- **Invariants**: Customers cannot change status; only the assigned Agent or an Admin may start, progress, or resolve; only the department's Supervisor or an Admin may close or reopen; Agent may set `Resolved` without Supervisor approval; no unassigned ticket enters `In Progress`, for any role; same-status writes, undeclared transitions, unscoped tickets, and stale versions are rejected; concurrent updates never silently discard an accepted change.
 
 ## AddTicketReply
 

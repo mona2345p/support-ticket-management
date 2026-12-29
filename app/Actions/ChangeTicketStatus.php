@@ -57,10 +57,11 @@ final class ChangeTicketStatus
 
         return array_values(array_filter(
             self::TRANSITIONS[$ticket->status->value] ?? [],
-            static fn (string $status): bool => ! (
-                $context->isAgent()
-                && $status === TicketStatus::Closed->value
-            )
+            fn (string $status): bool => $this->canChangeFrom($ticket->status, $context)
+                && ! (
+                    $status === TicketStatus::InProgress->value
+                    && $ticket->assignee_user_id === null
+                )
         ));
     }
 
@@ -117,10 +118,17 @@ final class ChangeTicketStatus
                 ]);
             }
 
-            if ($context->isAgent() && $targetStatus === TicketStatus::Closed) {
+            if (! $this->canChangeFrom($previousStatus, $context)) {
                 throw new AuthorizationException(
-                    'Only Admin or Supervisor users can close tickets.'
+                    'You are not authorized to change a ticket from '
+                        .$previousStatus->value.' status.'
                 );
+            }
+
+            if ($targetStatus === TicketStatus::InProgress && $ticket->assignee_user_id === null) {
+                throw ValidationException::withMessages([
+                    'status' => 'Assign an Agent before moving this ticket to In Progress.',
+                ]);
             }
 
             $ticket->status = $targetStatus;
@@ -148,5 +156,24 @@ final class ChangeTicketStatus
 
             return $ticket->refresh();
         });
+    }
+
+    /**
+     * Agents work open tickets; Supervisors close and reopen finished ones.
+     * TicketPolicy has already limited the actor to tickets in their scope.
+     */
+    private function canChangeFrom(TicketStatus $status, AccessContext $context): bool
+    {
+        if ($context->isAdmin()) {
+            return true;
+        }
+
+        return match ($status) {
+            TicketStatus::New,
+            TicketStatus::InProgress,
+            TicketStatus::PendingResponse => $context->isAgent(),
+            TicketStatus::Resolved,
+            TicketStatus::Closed => $context->isSupervisor(),
+        };
     }
 }

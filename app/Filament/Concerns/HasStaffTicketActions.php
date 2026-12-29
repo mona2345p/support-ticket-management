@@ -118,6 +118,9 @@ trait HasStaffTicketActions
                 Select::make('status')
                     ->label('Status')
                     ->options(fn (Ticket $record): array => self::statusOptionsFor($record))
+                    ->helperText(fn (Ticket $record): ?string => self::statusOptionsFor($record) === []
+                        ? 'No status change is available to you for this ticket.'
+                        : null)
                     ->required()
                     ->native(false),
             ])

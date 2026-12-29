@@ -110,8 +110,10 @@ Expected: [contracts/authorization.md](./contracts/authorization.md) predicates 
 
 1. Change status and assignee; confirm history entries show actor and timestamp.
 2. Change priority and department; confirm both appear as structured history events.
-3. Attempt a same-status write, an undeclared transition, a Customer status change, and an Agent close; confirm rejection with an actionable message.
-4. As an Agent, set an assigned ticket to `Resolved` and confirm no Supervisor approval is required.
+3. Attempt a same-status write, an undeclared transition, a Customer status change, an Agent close or reopen, and a Supervisor start, progress, or resolve; confirm rejection with an actionable message.
+4. As an Agent, set an assigned ticket to `Resolved` and confirm no Supervisor approval is required. As the department's Supervisor, close and reopen it.
+   - As an Admin, create a ticket as `In Progress` without an assignee and move an unassigned ticket to `In Progress`; confirm both are rejected, then confirm both succeed with an eligible Agent assigned.
+   - Reopen an unassigned `Resolved` or `Closed` ticket to `Pending Response` as a Supervisor or Admin and confirm it is accepted.
 5. Attempt to edit or delete a history entry and confirm the operation is rejected.
 6. Open the same ticket in two sessions, submit a status or assignment update from each, and confirm the stale version is rejected with a conflict message while the accepted change remains.
 7. Confirm internal note bodies never appear in history.
@@ -180,7 +182,7 @@ Expected: [contracts/authorization.md](./contracts/authorization.md) and [contra
 - Each user has exactly one application role after creation and role changes.
 - Public registration creates Pending accounts; Admin-created accounts use the selected status; only active Users with Active CustomerAccounts enter the Customer Panel or submit tickets.
 - Ticket creation and assignment follow the approved matrix; Agents never assign.
-- Status changes match the complete transition map, Agents can resolve without Supervisor approval, and Agents cannot close.
+- Status changes match the complete transition map, Agents can resolve without Supervisor approval, Agents cannot close or reopen, and no ticket enters `In Progress` without an assigned Agent.
 - Ticket history is immutable and records creation, status, assignment, priority, and department changes.
 - Stale ticket assignment or status updates are rejected with a conflict message.
 - Attachment uploads enforce the 10 MB limit, allowed formats, MIME type, and signature rules.

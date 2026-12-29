@@ -181,7 +181,6 @@ class TicketResource extends Resource
     {
         return [
             TicketStatus::New->value => TicketStatus::New->value,
-            TicketStatus::InProgress->value => TicketStatus::InProgress->value,
         ];
     }
 

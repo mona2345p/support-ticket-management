@@ -297,6 +297,12 @@ it('accepts valid staff initial statuses', function (string $status, TicketStatu
     $data = ($this->ticketData)($customer, $department);
     $data['status'] = $status;
 
+    if ($expected === TicketStatus::InProgress) {
+        $agent = ($this->makeActor)('Agent');
+        $agent->departments()->attach($department);
+        $data['assignee_user_id'] = $agent->id;
+    }
+
     $ticket = app(CreateTicket::class)->execute($data, $admin);
 
     expect($ticket->status)->toBe($expected);

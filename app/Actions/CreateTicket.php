@@ -159,6 +159,12 @@ final class CreateTicket
                 }
 
                 $status = TicketStatus::from($requestedStatus);
+
+                if ($status === TicketStatus::InProgress && $assigneeId === null) {
+                    throw ValidationException::withMessages([
+                        'status' => 'A ticket needs an assigned Agent to start as In Progress.',
+                    ]);
+                }
             }
 
             $ticket = new Ticket;

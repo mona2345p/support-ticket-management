@@ -3,6 +3,7 @@
 use App\Enums\TicketPriority;
 use App\Enums\TicketStatus;
 use App\Filament\Admin\Resources\TicketResource\Pages\CreateTicket as AdminCreateTicket;
+use App\Filament\Agent\Resources\TicketResource\Pages\CreateTicket as AgentCreateTicket;
 use App\Filament\Supervisor\Resources\TicketResource\Pages\CreateTicket as SupervisorCreateTicket;
 use App\Models\Customer;
 use App\Models\CustomerAccount;
@@ -11,6 +12,7 @@ use App\Models\Ticket;
 use App\Models\User;
 use Filament\Facades\Filament;
 use Livewire\Livewire;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 
@@ -124,3 +126,64 @@ it('validates due date on admin and supervisor ticket create forms', function (s
     'admin' => ['admin', AdminCreateTicket::class],
     'supervisor' => ['supervisor', SupervisorCreateTicket::class],
 ]);
+
+it('requires an assignee only when a ticket is created as In Progress', function (string $panel, string $page) {
+    Permission::findOrCreate('create-ticket', 'web');
+    $actor = ($this->makeActor)(ucfirst($panel));
+    $actor->givePermissionTo('create-ticket');
+    [$customer] = ($this->makeActiveCustomer)();
+    $department = Department::factory()->create();
+    $agent = ($this->makeActor)('Agent');
+    $agent->departments()->attach($department);
+
+    if ($panel === 'supervisor') {
+        $actor->departments()->attach($department);
+    }
+
+    $this->actingAs($actor);
+    Filament::setCurrentPanel(Filament::getPanel($panel));
+
+    $data = [
+        'title' => 'Need help',
+        'description' => 'Something is broken.',
+        'customer_id' => $customer->id,
+        'department_id' => $department->id,
+        'priority' => TicketPriority::Low->value,
+        'due_date' => now()->addDay()->toDateString(),
+    ];
+
+    Livewire::test($page)
+        ->fillForm([...$data, 'status' => TicketStatus::InProgress->value])
+        ->call('create')
+        ->assertHasFormErrors(['assignee_user_id' => 'required']);
+
+    expect(Ticket::withoutGlobalScopes()->count())->toBe(0);
+
+    Livewire::test($page)
+        ->fillForm([...$data, 'status' => TicketStatus::New->value])
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    Livewire::test($page)
+        ->fillForm([...$data, 'status' => TicketStatus::InProgress->value, 'assignee_user_id' => $agent->id])
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    expect(Ticket::withoutGlobalScopes()->where('status', TicketStatus::InProgress->value)->sole()->assignee_user_id)
+        ->toBe($agent->id);
+})->with([
+    'admin' => ['admin', AdminCreateTicket::class],
+    'supervisor' => ['supervisor', SupervisorCreateTicket::class],
+]);
+
+it('offers only New on the Agent ticket create form', function () {
+    $agent = ($this->makeActor)('Agent');
+
+    $this->actingAs($agent);
+    Filament::setCurrentPanel(Filament::getPanel('agent'));
+
+    Livewire::test(AgentCreateTicket::class)
+        ->assertFormFieldExists('status', fn ($field): bool => $field->getOptions() === [
+            TicketStatus::New->value => TicketStatus::New->value,
+        ]);
+});

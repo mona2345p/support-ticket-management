@@ -85,8 +85,8 @@ Report/Export Definition (query DTO; no persisted table required)
 - **Statuses**: `New`, `In Progress`, `Pending Response`, `Resolved`, `Closed`.
 - **Priorities**: `Low`, `Medium`, `High`, `Urgent`.
 - **Relationships**: Belongs to Customer, Department, assignee User, creator User; has many TicketComments, Attachments, and TicketActivities.
-- **Creation rules**: Admin may create for any customer and department; Supervisor may create for any Active customer in assigned departments, including a customer with no prior tickets, using only minimum customer information and without creating or editing customer records or login accounts; Agent may create for existing Active customers with the new ticket unassigned and without assignment permission; Customer may create only for themselves.
-- **Validation**: Title, description, customer, department, priority, and due date required; due date cannot be in the past; assignee must be an active Agent belonging to the ticket's department; customer-submitted tickets force `New`; staff submissions accept only `New` or `In Progress`; undeclared status transitions, same-status changes, and Customer status changes are rejected; repeated concurrent writes must not silently discard accepted changes.
+- **Creation rules**: Admin may create for any customer and department; Supervisor may create for any Active customer in assigned departments, including a customer with no prior tickets, using only minimum customer information and without creating or editing customer records or login accounts; Agent may create for existing Active customers with the new ticket unassigned and without assignment permission, always starting at `New`; Customer may create only for themselves.
+- **Validation**: Title, description, customer, department, priority, and due date required; due date cannot be in the past; assignee must be an active Agent belonging to the ticket's department; customer-submitted tickets force `New`; staff submissions accept only `New` or `In Progress`; `In Progress` requires an assigned Agent both at creation and on a status change; undeclared status transitions, same-status changes, and Customer status changes are rejected; repeated concurrent writes must not silently discard accepted changes.
 - **Concurrency**: `version` starts at 0. Assignment and status updates must receive the expected version, compare it inside a transaction using `lockForUpdate()` where appropriate, reject stale versions with a conflict message, and increment `version` only on success.
 
 ### TicketComment
@@ -144,29 +144,30 @@ Report/Export Definition (query DTO; no persisted table required)
 
 ## State Transitions
 
-The domain transition map is the single authority for allowed ticket status changes. Roles apply only within their visibility scope: Admin may act on any ticket; Supervisor may act only on tickets in assigned departments; Agent may act only on tickets assigned to that Agent; Customer has no status-transition permission.
+The domain transition map is the single authority for allowed ticket status changes. Roles apply only within their visibility scope: Admin may act on any ticket; Supervisor may act only on tickets in assigned departments; Agent may act only on tickets assigned to that Agent; Customer has no status-transition permission. Within that scope, work progression from `New`, `In Progress`, and `Pending Response` belongs to the assigned Agent or an Admin, while closing and reopening from `Resolved` and `Closed` belong to the department's Supervisor or an Admin.
 
-- **Initial state**: Customer-submitted tickets start at `New`; staff-submitted tickets start at `New` or `In Progress`; no separate Admin ticket approval step exists.
+- **Initial state**: Customer-submitted tickets start at `New`; staff-submitted tickets start at `New`, or at `In Progress` only with an eligible assigned Agent; Agent-submitted tickets start at `New`; no separate Admin ticket approval step exists.
+- **Assigned-Agent rule**: No ticket enters `In Progress` without an assigned Agent, whether at creation or through a status change, and whoever the actor is.
 - **Agent resolution**: Agent may set an assigned ticket to `Resolved` without Supervisor approval when the transition map permits it.
 - **Active workflow statuses**: `New`, `In Progress`, and `Pending Response`.
-- **Reopening**: Only `Resolved` or `Closed` may be reopened, and only to `In Progress` or `Pending Response`.
+- **Reopening**: Only `Resolved` or `Closed` may be reopened, only by an Admin or the responsible department Supervisor, and only to `In Progress` or `Pending Response`. A ticket without an assigned Agent may be reopened only to `Pending Response`.
 - **Audit requirement**: Every accepted status or assignment transition appends a TicketActivity entry with actor and timestamp.
 
 | From | To | Allowed roles | Conditions |
 |---|---|---|---|
-| `New` | `In Progress` | Admin, Supervisor, Agent | Agent must be assigned to the ticket |
-| `New` | `Resolved` | Admin, Supervisor, Agent | Agent must be assigned to the ticket |
-| `In Progress` | `Pending Response` | Admin, Supervisor, Agent | Agent must be assigned to the ticket |
-| `In Progress` | `Resolved` | Admin, Supervisor, Agent | Agent must be assigned to the ticket |
-| `Pending Response` | `In Progress` | Admin, Supervisor, Agent | Agent must be assigned to the ticket |
-| `Pending Response` | `Resolved` | Admin, Supervisor, Agent | Agent must be assigned to the ticket |
+| `New` | `In Progress` | Admin, Agent | Agent must be assigned to the ticket; ticket must have an assigned Agent, including for Admin |
+| `New` | `Resolved` | Admin, Agent | Agent must be assigned to the ticket |
+| `In Progress` | `Pending Response` | Admin, Agent | Agent must be assigned to the ticket |
+| `In Progress` | `Resolved` | Admin, Agent | Agent must be assigned to the ticket |
+| `Pending Response` | `In Progress` | Admin, Agent | Agent must be assigned to the ticket; ticket must have an assigned Agent, including for Admin |
+| `Pending Response` | `Resolved` | Admin, Agent | Agent must be assigned to the ticket |
 | `Resolved` | `Closed` | Admin, Supervisor | Ticket must be in scope; Agents cannot close |
-| `Resolved` | `In Progress` | Admin, Supervisor, Agent | Reopening; Agent must be assigned to the ticket |
-| `Resolved` | `Pending Response` | Admin, Supervisor, Agent | Reopening; Agent must be assigned to the ticket |
-| `Closed` | `In Progress` | Admin, Supervisor, Agent | Reopening; Agent must be assigned to the ticket |
-| `Closed` | `Pending Response` | Admin, Supervisor, Agent | Reopening; Agent must be assigned to the ticket |
+| `Resolved` | `In Progress` | Admin, Supervisor | Reopening; ticket must be in scope; Agents cannot reopen; ticket must have an assigned Agent |
+| `Resolved` | `Pending Response` | Admin, Supervisor | Reopening; ticket must be in scope; Agents cannot reopen; allowed without an assigned Agent |
+| `Closed` | `In Progress` | Admin, Supervisor | Reopening; ticket must be in scope; Agents cannot reopen; ticket must have an assigned Agent |
+| `Closed` | `Pending Response` | Admin, Supervisor | Reopening; ticket must be in scope; Agents cannot reopen; allowed without an assigned Agent |
 
-Every source/target pair not listed above is rejected with an actionable validation message. Same-status writes, Customer status changes, and reopening to `New`, `Resolved`, `Closed`, or the current status are rejected.
+Every source/target pair not listed above is rejected with an actionable validation message. Same-status writes, Customer status changes, changes to `In Progress` without an assigned Agent, and reopening to `New`, `Resolved`, `Closed`, or the current status are rejected.
 
 ## Concurrency and Immutable History
 
@@ -178,7 +179,7 @@ Every source/target pair not listed above is rejected with an actionable validat
 ## Validation and Integrity Rules
 
 - Required ticket fields: title, description, customer, department, priority, due date.
-- Staff-created tickets start at New or In Progress; Pending Response, Resolved, and Closed are rejected at creation.
+- Staff-created tickets start at New, or at In Progress only with an eligible assigned Agent; Pending Response, Resolved, and Closed are rejected at creation.
 - Each user has exactly one application role; role changes replace the existing role. A Customer-role user is not converted directly to a staff role; staff access for the same person uses a separate staff User, preserving the Customer record, linked records, and ticket history.
 - Each Customer has one CustomerAccount and one linked Customer-role User; `user_id` and `customer_id` are unique on CustomerAccount.
 - Customer account status is Pending or Active only; self-registration cannot produce Active.

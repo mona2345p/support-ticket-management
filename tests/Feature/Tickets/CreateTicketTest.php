@@ -80,17 +80,21 @@ it('allows Admin to create a ticket for an active customer', function () {
         ->and($ticket->version)->toBe(0);
 });
 
-it('allows Admin to create a ticket with In Progress initial status', function () {
+it('allows Admin to create a ticket with In Progress initial status and an eligible Agent', function () {
     $admin = ($this->makeActor)('Admin');
     [$customer] = ($this->makeActiveCustomer)();
     $department = Department::factory()->create();
+    $assignee = ($this->makeActor)('Agent');
+    $assignee->departments()->attach($department);
 
     $data = ($this->ticketData)($customer, $department);
     $data['status'] = 'In Progress';
+    $data['assignee_user_id'] = $assignee->id;
 
     $ticket = app(CreateTicket::class)->execute($data, $admin);
 
-    expect($ticket->status)->toBe(TicketStatus::InProgress);
+    expect($ticket->status)->toBe(TicketStatus::InProgress)
+        ->and($ticket->assignee_user_id)->toBe($assignee->id);
 });
 
 it('allows Supervisor to create the first ticket for an active customer in an assigned department', function () {
@@ -115,18 +119,22 @@ it('allows Supervisor to create the first ticket for an active customer in an as
         )->toBe(1);
 });
 
-it('allows Supervisor to create a ticket with In Progress initial status', function () {
+it('allows Supervisor to create a ticket with In Progress initial status and an eligible Agent', function () {
     $supervisor = ($this->makeActor)('Supervisor');
     [$customer] = ($this->makeActiveCustomer)();
     $department = Department::factory()->create();
+    $assignee = ($this->makeActor)('Agent');
+    $assignee->departments()->attach($department);
     $supervisor->departments()->attach($department);
 
     $data = ($this->ticketData)($customer, $department);
     $data['status'] = 'In Progress';
+    $data['assignee_user_id'] = $assignee->id;
 
     $ticket = app(CreateTicket::class)->execute($data, $supervisor);
 
-    expect($ticket->status)->toBe(TicketStatus::InProgress);
+    expect($ticket->status)->toBe(TicketStatus::InProgress)
+        ->and($ticket->assignee_user_id)->toBe($assignee->id);
 });
 
 it('rejects Supervisor creation outside assigned departments', function () {
@@ -280,20 +288,69 @@ it('rejects an invalid staff initial status', function () {
     app(CreateTicket::class)->execute($data, $admin);
 });
 
-it('allows Agent to create a ticket with In Progress initial status', function () {
-    $agent = ($this->makeActor)('Agent');
+it('rejects In Progress creation without an assignee', function (string $roleName) {
+    Event::fake([TicketCreated::class, TicketAssigned::class]);
+
+    $actor = ($this->makeActor)($roleName);
     [$customer] = ($this->makeActiveCustomer)();
     $department = Department::factory()->create();
-    $agent->departments()->attach($department);
-    Ticket::factory()->for($customer, 'customer')->for($department, 'department')->assignedTo($agent)->create();
+
+    if ($roleName !== 'Admin') {
+        $actor->departments()->attach($department);
+    }
 
     $data = ($this->ticketData)($customer, $department);
     $data['status'] = 'In Progress';
 
-    $ticket = app(CreateTicket::class)->execute($data, $agent);
+    expect(fn () => app(CreateTicket::class)->execute($data, $actor))
+        ->toThrow(ValidationException::class, 'A ticket needs an assigned Agent to start as In Progress.');
 
-    expect($ticket->status)->toBe(TicketStatus::InProgress)
-        ->and($ticket->assignee_user_id)->toBeNull();
+    expect(Ticket::withoutGlobalScopes()->count())->toBe(0)
+        ->and(TicketActivity::query()->count())->toBe(0);
+
+    Event::assertNotDispatched(TicketCreated::class);
+    Event::assertNotDispatched(TicketAssigned::class);
+})->with(['Admin', 'Supervisor', 'Agent']);
+
+it('rejects In Progress creation with an ineligible assignee', function (string $roleName, string $problem) {
+    $actor = ($this->makeActor)($roleName);
+    [$customer] = ($this->makeActiveCustomer)();
+    $department = Department::factory()->create();
+
+    if ($roleName === 'Supervisor') {
+        $actor->departments()->attach($department);
+    }
+
+    $assignee = ($this->makeActor)($problem === 'not an Agent' ? 'Supervisor' : 'Agent');
+    $assignee->forceFill(['active' => $problem !== 'inactive'])->save();
+    $assignee->departments()->attach(
+        $problem === 'other department' ? Department::factory()->create() : $department
+    );
+
+    $data = ($this->ticketData)($customer, $department);
+    $data['status'] = 'In Progress';
+    $data['assignee_user_id'] = $assignee->id;
+
+    expect(fn () => app(CreateTicket::class)->execute($data, $actor))
+        ->toThrow(ValidationException::class, 'Choose an active Agent assigned to this department.');
+
+    expect(Ticket::withoutGlobalScopes()->count())->toBe(0);
+})->with(['Admin', 'Supervisor'])->with(['inactive', 'not an Agent', 'other department']);
+
+it('rejects In Progress creation by an Agent who supplies an assignee', function () {
+    $agent = ($this->makeActor)('Agent');
+    [$customer] = ($this->makeActiveCustomer)();
+    $department = Department::factory()->create();
+    $agent->departments()->attach($department);
+
+    $data = ($this->ticketData)($customer, $department);
+    $data['status'] = 'In Progress';
+    $data['assignee_user_id'] = $agent->id;
+
+    expect(fn () => app(CreateTicket::class)->execute($data, $agent))
+        ->toThrow(AuthorizationException::class);
+
+    expect(Ticket::withoutGlobalScopes()->count())->toBe(0);
 });
 
 it('rejects forbidden initial statuses for staff roles', function (string $roleName, string $status) {
@@ -388,9 +445,12 @@ it('records creation activity snapshot with exactly one row', function () {
     $admin = ($this->makeActor)('Admin');
     [$customer] = ($this->makeActiveCustomer)();
     $department = Department::factory()->create();
+    $assignee = ($this->makeActor)('Agent');
+    $assignee->departments()->attach($department);
 
     $data = ($this->ticketData)($customer, $department);
     $data['status'] = 'In Progress';
+    $data['assignee_user_id'] = $assignee->id;
     $data['priority'] = 'High';
 
     $ticket = app(CreateTicket::class)->execute($data, $admin);

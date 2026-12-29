@@ -57,7 +57,7 @@ An Agent works only the tickets assigned to them, using the customer information
 2. **Given** a ticket assigned to an Agent, **When** the Agent attaches an allowed file within the size limit, **Then** the attachment is available on that ticket.
 3. **Given** a ticket assigned to another user, **When** the Agent attempts to open it, **Then** access is denied and no ticket details are revealed.
 4. **Given** an assigned ticket in New, In Progress, or Pending Response, **When** the Agent sets it to Resolved, **Then** the change is accepted without Supervisor approval and recorded with actor and time.
-5. **Given** a resolved ticket assigned to an Agent, **When** the Agent reopens it to In Progress or Pending Response, **Then** the status change is recorded with actor and time.
+5. **Given** a Resolved or Closed ticket assigned to an Agent, **When** the Agent attempts to close or reopen it, **Then** the change is denied, because only an Admin or the responsible department Supervisor may close or reopen tickets.
 6. **Given** an Agent, **When** they create a ticket for an existing Active customer, **Then** the ticket is recorded unassigned and the Agent cannot assign or reassign it.
 7. **Given** an Agent opens My Tickets, **When** the page loads, **Then** it shows only that Agent's own tickets and statistics.
 8. **Given** a ticket with a customer-visible reply and an internal staff note, **When** the ticket owner opens it in the Customer Panel, **Then** only the customer-visible reply is shown and the internal staff note is not accessible.
@@ -247,24 +247,25 @@ A Customer registers through the Customer Panel Register page, or an Admin creat
 ### Ticket Status Transition Map
 
 - **Statuses**: `New`, `In Progress`, `Pending Response`, `Resolved`, and `Closed`.
-- **Initial states**: Customer submissions always start at `New`; staff submissions start at `New` or `In Progress` only.
-- **Role scope**: Admin users may use all allowed transitions; Supervisor users may use all allowed transitions only on tickets in departments assigned to them; Agent users may use all allowed transitions except closing on tickets assigned to them; Customers have no status-transition permission. Agents may set a ticket to `Resolved` without Supervisor approval when the transition map permits it.
-- **Reopening**: `Resolved` and `Closed` may be reopened only to `In Progress` or `Pending Response`.
-- **Rejections**: All other source/target pairs, same-status changes, direct creation in `Pending Response`, `Resolved`, or `Closed`, and any Customer status change are rejected with an explanation.
+- **Initial states**: Customer submissions always start at `New`; staff submissions start at `New` or `In Progress` only. A ticket may be created as `In Progress` only with an eligible assigned Agent (an active Agent belonging to the ticket's department); this binds Admin and Supervisor alike. Agents cannot assign, so Agent-created tickets always start at `New`.
+- **Assigned-Agent rule**: A ticket without an assigned Agent cannot move to `In Progress` from any status, whoever makes the change, including Admin.
+- **Role scope**: Admin users may use all allowed transitions; the assigned Agent may use the allowed transitions from `New`, `In Progress`, and `Pending Response`, and cannot close or reopen; Supervisor users may close and reopen tickets (transitions from `Resolved` and `Closed`) only in departments assigned to them, and cannot start, progress, or resolve tickets; Customers have no status-transition permission. Agents may set a ticket to `Resolved` without Supervisor approval when the transition map permits it.
+- **Reopening**: `Resolved` and `Closed` may be reopened only by an Admin or the responsible department Supervisor, and only to `In Progress` or `Pending Response`. A ticket without an assigned Agent may be reopened only to `Pending Response`.
+- **Rejections**: All other source/target pairs, same-status changes, direct creation in `Pending Response`, `Resolved`, or `Closed`, creation in or a change to `In Progress` without an assigned Agent, and any Customer status change are rejected with an explanation.
 
 | From | To | Permitted roles |
 |---|---|---|
-| `New` | `In Progress` | Admin, Supervisor, Agent on assigned tickets |
-| `New` | `Resolved` | Admin, Supervisor, Agent on assigned tickets |
-| `In Progress` | `Pending Response` | Admin, Supervisor, Agent on assigned tickets |
-| `In Progress` | `Resolved` | Admin, Supervisor, Agent on assigned tickets |
-| `Pending Response` | `In Progress` | Admin, Supervisor, Agent on assigned tickets |
-| `Pending Response` | `Resolved` | Admin, Supervisor, Agent on assigned tickets |
-| `Resolved` | `Closed` | Admin, Supervisor |
-| `Resolved` | `In Progress` | Admin, Supervisor, Agent on assigned tickets |
-| `Resolved` | `Pending Response` | Admin, Supervisor, Agent on assigned tickets |
-| `Closed` | `In Progress` | Admin, Supervisor, Agent on assigned tickets |
-| `Closed` | `Pending Response` | Admin, Supervisor, Agent on assigned tickets |
+| `New` | `In Progress` | Admin, assigned Agent; requires an assigned Agent |
+| `New` | `Resolved` | Admin, assigned Agent |
+| `In Progress` | `Pending Response` | Admin, assigned Agent |
+| `In Progress` | `Resolved` | Admin, assigned Agent |
+| `Pending Response` | `In Progress` | Admin, assigned Agent; requires an assigned Agent |
+| `Pending Response` | `Resolved` | Admin, assigned Agent |
+| `Resolved` | `Closed` | Admin, Supervisor in assigned departments |
+| `Resolved` | `In Progress` | Admin, Supervisor in assigned departments; requires an assigned Agent |
+| `Resolved` | `Pending Response` | Admin, Supervisor in assigned departments |
+| `Closed` | `In Progress` | Admin, Supervisor in assigned departments; requires an assigned Agent |
+| `Closed` | `Pending Response` | Admin, Supervisor in assigned departments |
 
 ---
 
@@ -277,6 +278,9 @@ A Customer registers through the Customer Panel Register page, or an Admin creat
 - A Customer attempts to change any ticket status and is rejected.
 - A ticket is created directly in Pending Response, Resolved, or Closed and is rejected.
 - A reopen targets New, Resolved, Closed, or the same status and is rejected.
+- A ticket is created as, or moved to, In Progress without an assigned Agent and is rejected for every role, including Admin.
+- An Agent attempts to close or reopen a ticket and is rejected.
+- A Supervisor attempts to start, progress, or resolve a ticket and is rejected.
 - An attachment that is unsupported, empty, or larger than 10 MB is rejected and does not create a partial record; SVG, archives, executables, and other unsafe formats are rejected even if their extension or MIME type claims otherwise.
 - Two users update the same ticket assignment or status concurrently; the stale update is rejected with a conflict message and the history reflects only the accepted change.
 - Ticket history is edited or deleted through a direct request; the operation is rejected and the existing audit trail remains unchanged.
@@ -308,10 +312,10 @@ A Customer registers through the Customer Panel Register page, or an Admin creat
 - **FR-001**: System MUST authenticate users and associate each user with exactly one of four roles: Admin, Supervisor, Agent, or Customer; role assignment MUST replace any existing application role, and zero or multiple application roles MUST be rejected. Staff role changes MUST be controlled by Admin and MUST preserve valid department relationships for Supervisors and Agents. A Customer-role user MUST NOT be directly converted to a staff role.
 - **FR-002**: System MUST allow Admin users to create, update, and deactivate users and assign their role, and MUST allow Admin users alone to create customer records, customer login accounts, and CustomerAccounts through the Admin Panel.
 - **FR-003**: System MUST allow Admin users alone to create, update, and maintain customer records through the Admin Panel, with a unique contact identity and required contact details, except for the public Customer Panel Register flow defined in FR-023. Each Customer MUST have one linked Customer-role User login account and one linked CustomerAccount in the current project scope. Every Customer-role User MUST have exactly one CustomerAccount, and non-Customer-role users MUST NOT have a CustomerAccount. Customers MUST be able to edit only their own explicitly permitted profile fields; Supervisors and Agents MUST NOT create or edit customer records or customer login accounts.
-- **FR-004**: System MUST allow staff and Active Customers with active User accounts to create tickets with a title, description, customer, department, priority, status, due date, and optional assignee under these rules: Admin may create for any customer and department; Supervisor may create for any Active customer, including a customer with no prior tickets, only within assigned departments and using only the minimum customer information needed for ticket creation; Agent may create for existing Active customers with the new ticket unassigned and without assignment permission; Customer may create only for themselves. Supervisors and Agents MUST NOT create or edit customer records or customer login accounts. Customer submissions MUST start at `New`, staff submissions MUST start at `New` or `In Progress`, and staff submissions MUST NOT start at `Pending Response`, `Resolved`, or `Closed`.
+- **FR-004**: System MUST allow staff and Active Customers with active User accounts to create tickets with a title, description, customer, department, priority, status, due date, and optional assignee under these rules: Admin may create for any customer and department; Supervisor may create for any Active customer, including a customer with no prior tickets, only within assigned departments and using only the minimum customer information needed for ticket creation; Agent may create for existing Active customers with the new ticket unassigned and without assignment permission; Customer may create only for themselves. Supervisors and Agents MUST NOT create or edit customer records or customer login accounts. Customer submissions MUST start at `New`, staff submissions MUST start at `New` or `In Progress`, a ticket MUST NOT be created as `In Progress` without an eligible assigned Agent, Agent submissions MUST therefore start at `New`, and staff submissions MUST NOT start at `Pending Response`, `Resolved`, or `Closed`.
 - **FR-005**: System MUST validate all required ticket and customer fields and reject invalid values with actionable messages.
 - **FR-006**: System MUST allow only Admin and Supervisor users to assign or reassign tickets, and only to an eligible assignee who is an active Agent belonging to the ticket's department. Department membership for both Supervisors and Agents MUST be enforced from the same staff department membership source. Admin may assign within any department; Supervisor may assign only within assigned departments. Agents MUST NOT assign or reassign tickets.
-- **FR-007**: System MUST maintain the defined ticket statuses, priorities, initial-status rules, and Ticket Status Transition Map; it MUST reject all other source/target pairs, same-status changes, and Customer status changes with actionable messages. Agents MUST be able to set assigned tickets to `Resolved` without Supervisor approval when the transition map permits it.
+- **FR-007**: System MUST maintain the defined ticket statuses, priorities, initial-status rules, and Ticket Status Transition Map; it MUST reject all other source/target pairs, same-status changes, changes to `In Progress` on a ticket without an assigned Agent, and Customer status changes with actionable messages. Only the assigned Agent or an Admin may start, progress, or resolve a ticket; only an Admin or the responsible department Supervisor may close or reopen one. Agents MUST be able to set assigned tickets to `Resolved` without Supervisor approval when the transition map permits it.
 - **FR-008**: System MUST allow a user to add a comment and an attachment only to a ticket they are authorized to access.
 - **FR-009**: System MUST record every ticket creation, status change, assignment change, and priority or department change in immutable ticket history with the actor and timestamp.
 - **FR-010**: System MUST prevent ticket history from being edited or deleted through normal application operations or direct mutation, using model-level safeguards, no edit/delete UI, and database-level protection where appropriate.
@@ -398,8 +402,8 @@ A Customer registers through the Customer Panel Register page, or an Admin creat
 
 - The system is accessed through a standard web browser; no native mobile application is included.
 - Users sign in with a username and password; external identity providers are out of scope.
-- Staff may record tickets on behalf of customers; Admin may create for any customer and department, Supervisor may create for any Active customer including one with no prior tickets only within assigned departments using minimum customer information, Agent may create for existing Active customers with the ticket unassigned, staff-created tickets start at New or In Progress, and Active Customers may submit tickets through the Customer Panel starting at New. Supervisors and Agents cannot create or edit customer records or customer login accounts.
-- Ticket statuses are New, In Progress, Pending Response, Resolved, and Closed; the Ticket Status Transition Map defines every allowed change, reopening targets only In Progress or Pending Response, customer-submitted tickets start with New, and Agents may resolve assigned tickets without Supervisor approval.
+- Staff may record tickets on behalf of customers; Admin may create for any customer and department, Supervisor may create for any Active customer including one with no prior tickets only within assigned departments using minimum customer information, Agent may create for existing Active customers with the ticket unassigned, staff-created tickets start at New, or at In Progress only with an eligible assigned Agent, and Active Customers may submit tickets through the Customer Panel starting at New. Supervisors and Agents cannot create or edit customer records or customer login accounts.
+- Ticket statuses are New, In Progress, Pending Response, Resolved, and Closed; the Ticket Status Transition Map defines every allowed change, reopening targets only In Progress or Pending Response and is limited to Admin and the responsible department Supervisor, In Progress requires an assigned Agent, customer-submitted tickets start with New, and Agents may resolve assigned tickets without Supervisor approval.
 - The Customer Panel Register page is a public pre-panel surface; the Active CustomerAccount requirement applies only to authenticated Customer Panel access and ticket submission after registration.
 - Priorities follow a standard scale of low, medium, high, and urgent.
 - Attachments are limited to 10 MB per file and to JPEG, PNG, GIF, WebP, PDF, DOC, DOCX, XLS, XLSX, TXT, and CSV; extension, MIME type, and signature are validated, and SVG, archives, and executables are rejected.

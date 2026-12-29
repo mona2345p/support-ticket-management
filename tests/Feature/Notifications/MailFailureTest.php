@@ -197,7 +197,7 @@ it('records a failed customer email without losing or duplicating the in-app not
     $admin = ($this->makeActor)('Admin');
     $customer = Customer::factory()->create();
     $customerUser = ($this->makeCustomerUser)($customer);
-    $ticket = ($this->makeTicket)($customer, $department);
+    $ticket = ($this->makeTicket)($customer, $department, ($this->makeAgent)($department));
 
     app(ChangeTicketStatus::class)->execute([
         'ticket_id' => $ticket->id,

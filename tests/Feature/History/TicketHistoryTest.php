@@ -142,7 +142,7 @@ it('keeps history chronological and associated with the correct ticket only', fu
     $ticketA = Ticket::factory()->for($customer)->for($department)->createdBy($admin)->create([
         'status' => TicketStatus::New,
     ]);
-    $ticketB = Ticket::factory()->for($customer)->for($department)->createdBy($admin)->create([
+    $ticketB = Ticket::factory()->for($customer)->for($department)->createdBy($admin)->assignedTo($agent)->create([
         'status' => TicketStatus::New,
     ]);
 

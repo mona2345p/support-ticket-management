@@ -29,9 +29,9 @@ A user has exactly one application role; role assignment operations replace the 
 
 | Actor | Customer | Department | Initial Assignee |
 |---|---|---|---|
-| Admin | Any customer | Any department | Optional eligible active Agent in the ticket's department |
-| Supervisor | Any Active customer in assigned departments, including one with no prior tickets; minimum information only | Assigned departments only | Optional eligible active Agent in the ticket's department |
-| Agent | Existing Active customer | Allowed by panel scope | None; new ticket remains unassigned |
+| Admin | Any customer | Any department | Optional eligible active Agent in the ticket's department; required when created as `In Progress` |
+| Supervisor | Any Active customer in assigned departments, including one with no prior tickets; minimum information only | Assigned departments only | Optional eligible active Agent in the ticket's department; required when created as `In Progress` |
+| Agent | Existing Active customer | Allowed by panel scope | None; new ticket remains unassigned and starts at `New` |
 | Customer | Self only | Allowed selection from customer-visible departments | None |
 
 Supervisor first-ticket creation is a lookup of an Active customer in an assigned department and does not create or edit a Customer record or login account; full Customer-record visibility still requires a ticket in the Supervisor's assigned departments.
@@ -71,8 +71,9 @@ Agents may search for existing Active customers only for ticket creation. Superv
 
 - The complete transition map is defined in [data-model.md](../data-model.md); no other edge is permitted.
 - Admin may use every allowed transition on any ticket.
-- Supervisor may use every allowed transition only on tickets in assigned departments.
-- Agent may use every allowed transition except `Resolved` → `Closed` only on tickets assigned to that Agent. Agents may set `Resolved` without Supervisor approval.
+- Supervisor may close and reopen tickets (transitions from `Resolved` and `Closed`) only in assigned departments, and may not start, progress, or resolve tickets.
+- Agent may use the allowed transitions from `New`, `In Progress`, and `Pending Response` only on tickets assigned to that Agent, and may not close or reopen. Agents may set `Resolved` without Supervisor approval.
+- No actor, including Admin, may create a ticket as `In Progress` or move one to `In Progress` without an assigned Agent. An unassigned `Resolved` or `Closed` ticket may be reopened to `Pending Response` by an Admin or the department's Supervisor.
 - Customer has no status-transition permission.
 - Same-status writes, reopening to `New`, `Resolved`, `Closed`, or the current status, and direct creation in `Pending Response`, `Resolved`, or `Closed` are rejected.
 
