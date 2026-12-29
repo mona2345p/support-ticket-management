@@ -11,6 +11,8 @@ use App\Models\Ticket;
 use App\Models\TicketActivity;
 use App\Models\TicketComment;
 use App\Models\User;
+use App\Notifications\CustomerTicketStatusChanged;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
@@ -186,4 +188,39 @@ it('keeps a committed customer-visible reply when customer mail delivery fails',
         ->and($freshComment->body)->toBe($body)
         ->and($freshTicket->status)->toBe(TicketStatus::InProgress)
         ->and($freshTicket->version)->toBe($originalVersion);
+});
+
+it('records a failed customer email without losing or duplicating the in-app notification', function () {
+    config(['queue.default' => 'database']);
+
+    $department = Department::factory()->create();
+    $admin = ($this->makeActor)('Admin');
+    $customer = Customer::factory()->create();
+    $customerUser = ($this->makeCustomerUser)($customer);
+    $ticket = ($this->makeTicket)($customer, $department);
+
+    app(ChangeTicketStatus::class)->execute([
+        'ticket_id' => $ticket->id,
+        'status' => TicketStatus::InProgress->value,
+        'expected_version' => $ticket->version,
+    ], $admin);
+
+    // Repeat past any backoff until retries are exhausted.
+    foreach (range(1, 5) as $pass) {
+        $this->artisan('queue:work', [
+            'connection' => 'database',
+            '--stop-when-empty' => true,
+            '--memory' => 1024,
+        ])->run();
+        $this->travel(1)->hours();
+    }
+
+    $failedJob = DB::table('failed_jobs')->sole();
+    $command = unserialize(json_decode($failedJob->payload, true)['data']['command']);
+
+    expect($this->failingTransport->attempts)->toBe(3)
+        ->and($command->notification)->toBeInstanceOf(CustomerTicketStatusChanged::class)
+        ->and($command->channels)->toBe(['mail'])
+        ->and($customerUser->notifications()->count())->toBe(1)
+        ->and(DB::table('jobs')->count())->toBe(0);
 });

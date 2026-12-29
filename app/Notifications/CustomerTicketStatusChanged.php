@@ -5,11 +5,22 @@ namespace App\Notifications;
 use App\Events\TicketStatusChanged;
 use App\Models\User;
 use App\Support\Access\AccessContext;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
-final class CustomerTicketStatusChanged extends Notification
+final class CustomerTicketStatusChanged extends Notification implements ShouldQueue
 {
+    use Queueable;
+
+    public int $tries = 3;
+
+    /**
+     * @var array<int, int>
+     */
+    public array $backoff = [60, 300];
+
     public function __construct(
         public readonly TicketStatusChanged $event,
     ) {}
@@ -32,6 +43,14 @@ final class CustomerTicketStatusChanged extends Notification
         }
 
         return ['database', 'mail'];
+    }
+
+    /**
+     * Queued jobs do not re-run via(), so recheck access before each send.
+     */
+    public function shouldSend(object $notifiable, string $channel): bool
+    {
+        return in_array($channel, $this->via($notifiable), true);
     }
 
     /**
