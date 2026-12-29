@@ -7,6 +7,7 @@ use App\Enums\TicketStatus;
 use App\Filament\Admin\Resources\UserResource\Pages\CreateUser;
 use App\Filament\Admin\Resources\UserResource\Pages\EditUser;
 use App\Filament\Admin\Resources\UserResource\Pages\ListUsers;
+use App\Models\Department;
 use App\Models\User;
 use App\Support\Access\AccessContext;
 use Filament\Actions\EditAction;
@@ -20,6 +21,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Validation\Rule;
 
 class UserResource extends Resource
 {
@@ -50,9 +52,26 @@ class UserResource extends Resource
                     ->options(self::roleOptions())
                     ->required()
                     ->native(false)
+                    ->live()
                     ->helperText(fn (?User $record): ?string => self::isCustomerUser($record)
                         ? 'Customer accounts cannot be converted to staff roles. Create a separate staff user account instead.'
                         : null),
+                Select::make('department_ids')
+                    ->label('Departments')
+                    ->multiple()
+                    ->options(fn (): array => self::departmentOptions())
+                    ->searchable()
+                    ->preload()
+                    ->native(false)
+                    ->required()
+                    ->rules(['array'])
+                    ->nestedRecursiveRules([
+                        'integer',
+                        Rule::in(array_keys(self::departmentOptions())),
+                    ])
+                    ->visible(fn (Get $get, ?User $record): bool => $get('role') === AccessContext::ROLE_AGENT
+                        && ! self::isCustomerUser($record))
+                    ->helperText('Agents can only be assigned tickets in their departments.'),
                 Toggle::make('active')
                     ->label('Active')
                     ->default(true)
@@ -126,6 +145,17 @@ class UserResource extends Resource
             AccessContext::ROLE_AGENT => AccessContext::ROLE_AGENT,
             AccessContext::ROLE_CUSTOMER => AccessContext::ROLE_CUSTOMER,
         ];
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public static function departmentOptions(): array
+    {
+        return Department::query()
+            ->orderBy('name')
+            ->pluck('name', 'id')
+            ->all();
     }
 
     public static function openAssignedTicketCount(?User $user): int

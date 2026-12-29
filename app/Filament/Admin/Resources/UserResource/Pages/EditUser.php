@@ -3,8 +3,10 @@
 namespace App\Filament\Admin\Resources\UserResource\Pages;
 
 use App\Actions\AssignApplicationRole;
+use App\Actions\ManageDepartmentMembership;
 use App\Filament\Admin\Resources\UserResource;
 use App\Models\User;
+use App\Support\Access\AccessContext;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
@@ -24,6 +26,7 @@ class EditUser extends EditRecord
         $record = $this->getRecord();
 
         $data['role'] = $record->getRoleNames()->first();
+        $data['department_ids'] = $record->departments()->pluck('departments.id')->all();
 
         return $data;
     }
@@ -33,16 +36,18 @@ class EditUser extends EditRecord
         /** @var User $record */
         $role = $data['role'];
         $active = (bool) ($data['active'] ?? false);
+        $departmentIds = $data['department_ids'] ?? [];
         $confirmed = (bool) ($data['confirm_deactivation_without_reassignment'] ?? false);
 
         unset(
             $data['role'],
             $data['active'],
+            $data['department_ids'],
             $data['confirm_deactivation_without_reassignment'],
         );
 
         try {
-            return DB::transaction(function () use ($record, $data, $role, $active, $confirmed): Model {
+            return DB::transaction(function () use ($record, $data, $role, $active, $confirmed, $departmentIds): Model {
                 $roleAction = app(AssignApplicationRole::class);
 
                 $roleAction->assertCanAssign($record, $role);
@@ -57,6 +62,10 @@ class EditUser extends EditRecord
                 $record->forceFill(['active' => $active])->save();
 
                 $roleAction->execute($record, $role);
+
+                if ($role === AccessContext::ROLE_AGENT) {
+                    app(ManageDepartmentMembership::class)->execute($record, $departmentIds);
+                }
 
                 return $record->refresh();
             });
