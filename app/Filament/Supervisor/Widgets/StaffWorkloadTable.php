@@ -36,7 +36,8 @@ class StaffWorkloadTable extends TableWidget
                 $rows = [];
 
                 foreach ($metrics->workload() as $workload) {
-                    $rows[$workload['name']] = [
+                    $rows[$workload['id']] = [
+                        'id' => $workload['id'],
                         'name' => $workload['name'],
                         'open' => $workload['open'],
                         'resolved' => 0,
@@ -45,20 +46,23 @@ class StaffWorkloadTable extends TableWidget
                 }
 
                 foreach ($metrics->performance() as $performance) {
-                    $rows[$performance['name']] ??= [
+                    $rows[$performance['id']] ??= [
+                        'id' => $performance['id'],
                         'name' => $performance['name'],
                         'open' => 0,
                         'resolved' => 0,
                         'closed' => 0,
                     ];
 
-                    $rows[$performance['name']]['resolved'] = $performance['resolved'];
-                    $rows[$performance['name']]['closed'] = $performance['closed'];
+                    $rows[$performance['id']]['resolved'] = $performance['resolved'];
+                    $rows[$performance['id']]['closed'] = $performance['closed'];
                 }
 
-                ksort($rows);
+                usort($rows, static function (array $left, array $right): int {
+                    return strcmp($left['name'], $right['name']) ?: ($left['id'] <=> $right['id']);
+                });
 
-                return array_values($rows);
+                return $rows;
             })
             ->columns([
                 TextColumn::make('name')

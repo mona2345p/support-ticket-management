@@ -9,6 +9,7 @@ use App\Models\Department;
 use App\Models\Ticket;
 use App\Models\User;
 use App\Support\Metrics\TicketMetrics;
+use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 
@@ -320,6 +321,68 @@ it('excludes inaccessible records from every role report grouping', function () 
         ->and(reportMetricCount($customer->departmentCounts(), 'Department Two'))->toBe(1);
 });
 
+it('loads summary, status, and priority metrics without duplicate queries', function (string $viewer, int $queryCount, int $accessLookupCount) {
+    $user = ($this->makeFixture)()[$viewer]->load('roles');
+    $metrics = ($this->metrics)($user);
+
+    DB::enableQueryLog();
+    $summary = $metrics->summary();
+    $statusCounts = $metrics->statusCounts();
+    $metrics->priorityCounts();
+    $queries = collect(DB::getQueryLog())->pluck('query');
+    DB::disableQueryLog();
+
+    expect($summary['total'])->toBe(array_sum($statusCounts))
+        ->and($queries)->toHaveCount($queryCount)
+        ->and($queries->filter(fn (string $query): bool => reportMetricIsAccessLookup($query)))->toHaveCount($accessLookupCount);
+})->with([
+    'admin' => ['admin', 4, 0],
+    'supervisor' => ['supervisorOne', 5, 1],
+    'agent' => ['agentAlpha', 4, 0],
+    'customer' => ['customerUserOne', 5, 1],
+]);
+
+it('loads a full supervisor report without repeating the department lookup per ticket query', function () {
+    $user = ($this->makeFixture)()['supervisorOne']->load('roles');
+    $metrics = ($this->metrics)($user);
+
+    DB::enableQueryLog();
+    $metrics->summary();
+    $metrics->statusCounts();
+    $metrics->priorityCounts();
+    $metrics->departmentCounts();
+    $metrics->workload();
+    $metrics->performance();
+    $queries = collect(DB::getQueryLog())->pluck('query');
+    DB::disableQueryLog();
+
+    // One lookup is shared by the ticket queries; the Department scope performs its own.
+    expect($queries)->toHaveCount(13)
+        ->and($queries->filter(fn (string $query): bool => reportMetricIsAccessLookup($query)))->toHaveCount(2);
+});
+
+it('never exposes tickets beyond the authenticated user when metrics are built for someone else', function (?string $viewer, string $subject, int $visibleTickets) {
+    $fixture = ($this->makeFixture)();
+
+    if ($viewer !== null) {
+        $this->actingAs($fixture[$viewer]);
+    }
+
+    $metrics = TicketMetrics::for($fixture[$subject]);
+
+    expect($metrics->summary()['total'])->toBe($visibleTickets)
+        ->and(array_sum($metrics->statusCounts()))->toBe($visibleTickets)
+        ->and(array_sum($metrics->priorityCounts()))->toBe($visibleTickets);
+})->with([
+    'guest with admin metrics' => [null, 'admin', 0],
+    'agent with admin metrics' => ['agentAlpha', 'admin', 3],
+    'customer with admin metrics' => ['customerUserOne', 'admin', 4],
+    'supervisor with admin metrics' => ['supervisorOne', 'admin', 6],
+    'supervisor with another departments supervisor metrics' => ['supervisorOne', 'supervisorTwo', 0],
+    'agent with another agents metrics' => ['agentAlpha', 'agentBeta', 0],
+    'admin with agent metrics' => ['admin', 'agentAlpha', 3],
+]);
+
 it('uses the open and overdue report metric definitions', function () {
     $department = Department::factory()->named('Department One')->create();
     $admin = ($this->makeUser)('Admin', true, 'Admin User');
@@ -546,6 +609,11 @@ function reportPageVisibleText(string $html): string
     }
 
     return preg_replace('/\s+/', ' ', trim($document->textContent)) ?? '';
+}
+
+function reportMetricIsAccessLookup(string $query): bool
+{
+    return str_contains($query, 'department_user') || str_contains($query, 'customer_accounts');
 }
 
 function reportPageMetricValue(string $text, string $label): ?int

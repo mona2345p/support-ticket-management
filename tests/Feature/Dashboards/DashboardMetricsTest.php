@@ -3,6 +3,8 @@
 use App\Enums\CustomerAccountStatus;
 use App\Enums\TicketPriority;
 use App\Enums\TicketStatus;
+use App\Filament\Admin\Widgets\StaffWorkloadTable as AdminStaffWorkloadTable;
+use App\Filament\Supervisor\Widgets\StaffWorkloadTable as SupervisorStaffWorkloadTable;
 use App\Models\Customer;
 use App\Models\CustomerAccount;
 use App\Models\Department;
@@ -236,6 +238,48 @@ it('shows only assigned-department metrics to a supervisor', function () {
         ->toContain('Agent Beta')
         ->not->toContain('Agent Gamma');
 });
+
+it('keeps separate workload rows for staff who share a name', function (string $role, string $panel, string $widget) {
+    $department = Department::factory()->create();
+    $customer = Customer::factory()->create();
+    $viewer = ($this->makeUser)($role);
+    $viewer->departments()->attach($department);
+    $firstAgent = ($this->makeUser)('Agent', true, 'Sam Lee');
+    $secondAgent = ($this->makeUser)('Agent', true, 'Sam Lee');
+    $alphabeticallyFirstAgent = ($this->makeUser)('Agent', true, 'Amy Fox');
+
+    $assignments = [
+        [$firstAgent, TicketStatus::New, 3],
+        [$firstAgent, TicketStatus::Resolved, 1],
+        [$secondAgent, TicketStatus::New, 1],
+        [$secondAgent, TicketStatus::Resolved, 2],
+        [$secondAgent, TicketStatus::Closed, 2],
+        [$alphabeticallyFirstAgent, TicketStatus::Closed, 1],
+    ];
+
+    foreach ($assignments as [$agent, $status, $count]) {
+        foreach (range(1, $count) as $ticketNumber) {
+            ($this->makeTicket)($customer, $department, $agent, $status, TicketPriority::Low);
+        }
+    }
+
+    $this->actingAs($viewer);
+    Filament::setCurrentPanel(Filament::getPanel($panel));
+
+    $rows = Livewire::test($widget)->instance()->getTableRecords()
+        ->map(fn (array $row): array => [$row['name'], $row['open'], $row['resolved'], $row['closed']])
+        ->values()
+        ->all();
+
+    expect($rows)->toBe([
+        ['Amy Fox', 0, 0, 1],
+        ['Sam Lee', 3, 1, 0],
+        ['Sam Lee', 1, 2, 2],
+    ]);
+})->with([
+    'admin' => ['Admin', 'admin', AdminStaffWorkloadTable::class],
+    'supervisor' => ['Supervisor', 'supervisor', SupervisorStaffWorkloadTable::class],
+]);
 
 it('shows only an agents own assigned ticket metrics to that agent', function () {
     $fixture = ($this->makeFixture)();

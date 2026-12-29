@@ -7,12 +7,19 @@ use App\Enums\TicketStatus;
 use App\Models\Department;
 use App\Models\Ticket;
 use App\Models\User;
+use App\Scopes\VisibleTicketScope;
 use App\Support\Access\AccessContext;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Auth;
 
 final class TicketMetrics
 {
+    /**
+     * @var array<string, int>|null
+     */
+    private ?array $statusCounts = null;
+
     private function __construct(private readonly AccessContext $context) {}
 
     public static function for(User $user): self
@@ -29,7 +36,7 @@ final class TicketMetrics
         $query = $this->query();
 
         return [
-            'total' => (clone $query)->count(),
+            'total' => array_sum($status),
             'open' => $status[TicketStatus::New->value]
                 + $status[TicketStatus::InProgress->value]
                 + $status[TicketStatus::PendingResponse->value],
@@ -49,6 +56,10 @@ final class TicketMetrics
      */
     public function statusCounts(): array
     {
+        if ($this->statusCounts !== null) {
+            return $this->statusCounts;
+        }
+
         $counts = array_fill_keys(
             array_map(static fn (TicketStatus $status): string => $status->value, TicketStatus::cases()),
             0,
@@ -67,7 +78,7 @@ final class TicketMetrics
             }
         }
 
-        return $counts;
+        return $this->statusCounts = $counts;
     }
 
     /**
@@ -126,7 +137,7 @@ final class TicketMetrics
     }
 
     /**
-     * @return list<array{name: string, open: int}>
+     * @return list<array{id: int, name: string, open: int}>
      */
     public function workload(): array
     {
@@ -142,6 +153,7 @@ final class TicketMetrics
             ->pluck('name', 'id');
 
         $workload = $rows->map(fn ($row): array => [
+            'id' => (int) $row->getAttribute('assignee_user_id'),
             'name' => (string) ($names[(int) $row->getAttribute('assignee_user_id')] ?? ''),
             'open' => (int) $row->getAttribute('aggregate'),
         ])->all();
@@ -154,7 +166,7 @@ final class TicketMetrics
     }
 
     /**
-     * @return list<array{name: string, resolved: int, closed: int}>
+     * @return list<array{id: int, name: string, resolved: int, closed: int}>
      */
     public function performance(): array
     {
@@ -171,6 +183,7 @@ final class TicketMetrics
             ->pluck('name', 'id');
 
         $performance = $ids->map(fn (int $id): array => [
+            'id' => $id,
             'name' => (string) ($names[$id] ?? ''),
             'resolved' => (int) ($resolved[$id] ?? 0),
             'closed' => (int) ($closed[$id] ?? 0),
@@ -200,8 +213,20 @@ final class TicketMetrics
             ]);
     }
 
+    /**
+     * The ticket scope stays enforced; it only shares this context's lookups when the subject is the authenticated user.
+     */
     private function query(): Builder
     {
-        return $this->context->visibility()->constrainTickets(Ticket::query());
+        $query = Ticket::query();
+
+        if (Auth::user()?->is($this->context->user)) {
+            $query->withGlobalScope(
+                VisibleTicketScope::class,
+                new VisibleTicketScope($this->context),
+            );
+        }
+
+        return $this->context->visibility()->constrainTickets($query);
     }
 }
