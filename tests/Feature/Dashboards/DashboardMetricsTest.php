@@ -375,19 +375,24 @@ it('denies pending customer accounts access to dashboard metrics', function () {
     $this->get('/customer')->assertForbidden();
 });
 
-it('denies roles access to dashboards outside their authorization', function (string $role, string $panel) {
+it('redirects roles from dashboards outside their authorization to their own', function (string $role, string $panel) {
     $user = ($this->makeUser)($role);
 
     $this->actingAs($user);
 
-    $this->get('/'.$panel)->assertForbidden();
+    $this->get('/'.$panel)->assertRedirect('/'.strtolower($role));
 })->with([
     'agent to admin' => ['Agent', 'admin'],
     'admin to agent' => ['Admin', 'agent'],
     'supervisor to agent' => ['Supervisor', 'agent'],
     'supervisor to customer' => ['Supervisor', 'customer'],
-    'customer to supervisor' => ['Customer', 'supervisor'],
 ]);
+
+it('denies a Customer without an account access to staff dashboards', function () {
+    $this->actingAs(($this->makeUser)('Customer'));
+
+    $this->get('/supervisor')->assertForbidden();
+});
 
 it('shows zero counts on an empty admin dashboard without errors', function () {
     $admin = ($this->makeUser)('Admin', true, 'Admin User');

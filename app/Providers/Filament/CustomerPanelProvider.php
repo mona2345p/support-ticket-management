@@ -3,7 +3,7 @@
 namespace App\Providers\Filament;
 
 use App\Filament\Customer\Pages\CustomerRegister;
-use Filament\Http\Middleware\Authenticate;
+use App\Http\Middleware\AuthenticatePanelUser;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
@@ -54,7 +54,7 @@ class CustomerPanelProvider extends PanelProvider
                 DispatchServingFilamentEvent::class,
             ])
             ->authMiddleware([
-                Authenticate::class,
-            ]);
+                AuthenticatePanelUser::class,
+            ], isPersistent: true);
     }
 }

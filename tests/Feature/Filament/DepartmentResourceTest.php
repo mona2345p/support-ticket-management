@@ -32,12 +32,12 @@ beforeEach(function () {
     Filament::setCurrentPanel(Filament::getPanel('admin'));
 });
 
-it('denies non-admin users access to the department resource', function () {
+it('redirects non-admin users from the department resource to their own panel', function () {
     $supervisor = ($this->makeUser)('Supervisor', 'Supervisor User');
 
     $this->actingAs($supervisor);
 
-    $this->get('/admin/departments')->assertForbidden();
+    $this->get('/admin/departments')->assertRedirect('/supervisor');
 });
 
 it('lists departments with their supervisors', function () {
