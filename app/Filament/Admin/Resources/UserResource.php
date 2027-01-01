@@ -67,7 +67,7 @@ class UserResource extends Resource
                     ->rules(['array'])
                     ->nestedRecursiveRules([
                         'integer',
-                        Rule::in(array_keys(self::departmentOptions())),
+                        Rule::exists('departments', 'id'),
                     ])
                     ->visible(fn (Get $get, ?User $record): bool => $get('role') === AccessContext::ROLE_AGENT
                         && ! self::isCustomerUser($record))

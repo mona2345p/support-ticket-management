@@ -3,10 +3,8 @@
 namespace App\Filament\Admin\Resources\UserResource\Pages;
 
 use App\Actions\AssignApplicationRole;
-use App\Actions\ManageDepartmentMembership;
 use App\Filament\Admin\Resources\UserResource;
 use App\Models\User;
-use App\Support\Access\AccessContext;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
@@ -58,32 +56,27 @@ class EditUser extends EditRecord
                     ]);
                 }
 
+                // The role goes first: an Admin deactivating themselves is refused once inactive.
+                $roleAction->execute($record, $role, departmentIds: $departmentIds);
+
                 $record->fill($data);
                 $record->forceFill(['active' => $active])->save();
-
-                $roleAction->execute($record, $role);
-
-                if ($role === AccessContext::ROLE_AGENT) {
-                    app(ManageDepartmentMembership::class)->execute($record, $departmentIds);
-                }
 
                 return $record->refresh();
             });
         } catch (ValidationException $exception) {
-            throw $this->mapRoleValidationException($exception);
+            throw $this->mapValidationExceptionToForm($exception);
         }
     }
 
-    private function mapRoleValidationException(ValidationException $exception): ValidationException
+    private function mapValidationExceptionToForm(ValidationException $exception): ValidationException
     {
-        $roleMessage = $exception->errors()['role'][0] ?? null;
-
-        if ($roleMessage === null) {
-            return $exception;
-        }
-
-        return ValidationException::withMessages([
-            'data.role' => $roleMessage,
-        ]);
+        return ValidationException::withMessages(
+            collect($exception->errors())
+                ->mapWithKeys(fn (array $messages, string $field): array => [
+                    in_array(explode('.', $field)[0], ['role', 'department_ids'], true) ? "data.{$field}" : $field => $messages,
+                ])
+                ->all()
+        );
     }
 }

@@ -146,3 +146,16 @@ it('prevents deleting a department that has tickets', function () {
 
     expect(Department::query()->whereKey($department->id)->exists())->toBeTrue();
 });
+
+it('prevents deleting the only department of an Agent', function () {
+    $department = Department::factory()->create();
+    $agent = ($this->makeUser)('Agent', 'Only Here');
+    $agent->departments()->attach($department);
+
+    Livewire::test(ListDepartments::class)
+        ->callTableAction('delete', $department)
+        ->assertNotified("Department is an Agent's only department");
+
+    expect(Department::query()->whereKey($department->id)->exists())->toBeTrue()
+        ->and($agent->departments()->pluck('departments.id')->all())->toBe([$department->id]);
+});

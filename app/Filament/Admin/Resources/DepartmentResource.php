@@ -2,6 +2,7 @@
 
 namespace App\Filament\Admin\Resources;
 
+use App\Actions\DeleteDepartment;
 use App\Actions\ManageDepartmentMembership;
 use App\Filament\Admin\Resources\DepartmentResource\Pages\CreateDepartment;
 use App\Filament\Admin\Resources\DepartmentResource\Pages\EditDepartment;
@@ -19,6 +20,7 @@ use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -83,16 +85,27 @@ class DepartmentResource extends Resource
             ->recordActions([
                 EditAction::make(),
                 DeleteAction::make()
-                    ->before(function (DeleteAction $action, Department $record): void {
-                        if ($record->tickets()->exists()) {
+                    ->using(function (DeleteAction $action, Department $record): bool {
+                        /** @var User $actor */
+                        $actor = Auth::user();
+
+                        try {
+                            app(DeleteDepartment::class)->execute($record, $actor);
+                        } catch (ValidationException $exception) {
                             Notification::make()
                                 ->danger()
-                                ->title('Department has tickets')
-                                ->body('Reassign or remove this department\'s tickets before deleting it.')
+                                ->title(match (array_key_first($exception->errors())) {
+                                    'tickets' => 'Department has tickets',
+                                    'agents' => 'Department is an Agent\'s only department',
+                                    default => 'Department was not deleted',
+                                })
+                                ->body($exception->getMessage())
                                 ->send();
 
                             $action->halt();
                         }
+
+                        return true;
                     }),
             ]);
     }

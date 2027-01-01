@@ -56,6 +56,23 @@ Agents cannot assign or reassign tickets under any permission. Reassignment remo
 | Agent | No | No | Department information relevant to assigned tickets |
 | Customer | No | No | Only department information explicitly allowed for own tickets |
 
+A department cannot be deleted while it has any ticket, in any status, or while it is the only department of any Agent, active or inactive.
+
+## Staff Role and Department Changes
+
+Only an active Admin may change a user's role or departments.
+
+| Action on an Agent | With open tickets | Without open tickets |
+|---|---|---|
+| Change to Supervisor | Denied | Allowed; memberships cleared |
+| Change to Admin | Denied | Allowed; memberships cleared |
+| Change to Customer | Denied | Allowed only with an already linked Pending or Active CustomerAccount; memberships cleared |
+| Remove a department | Denied when any open ticket is in that department | Allowed when at least one department remains |
+
+- Any actual role change to Admin or Customer clears department memberships, including from Supervisor. Assigning the role a user already has keeps them.
+- Open means `New`, `In Progress`, or `Pending Response`. `Resolved` and `Closed` tickets never block these actions and keep their assignee and history.
+- Through the Users page role field, creating a Customer or changing any staff user to Customer requires an already linked Pending or Active CustomerAccount. The role field never creates one, and the check and the change succeed or fail together.
+
 ## Customer Management
 
 | Actor | Create/Edit Customer Record | Create/Edit Login Account | CustomerAccount Status | Profile Edit |
