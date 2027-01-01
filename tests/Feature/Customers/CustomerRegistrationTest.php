@@ -13,6 +13,7 @@ use Filament\Facades\Filament;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
+use Spatie\Permission\Exceptions\RoleDoesNotExist;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
@@ -202,4 +203,20 @@ it('denies an inactive user even when the customer account is active', function 
         ($this->ticketData)($customer),
         $user
     ))->toThrow(AuthorizationException::class);
+});
+
+it('saves nothing when the customer role cannot be assigned during registration', function () {
+    Role::findByName('Customer')->delete();
+
+    expect(fn () => app(RegisterCustomer::class)->execute([
+        'name' => 'Rolled Back Customer',
+        'email' => 'rolled-back@example.test',
+        'password' => 'correct-horse-battery-staple',
+        'contact_identity' => 'rolled-back@example.test',
+        'contact_details' => ['email' => 'rolled-back@example.test'],
+    ]))->toThrow(RoleDoesNotExist::class);
+
+    expect(User::query()->count())->toBe(0)
+        ->and(Customer::withoutGlobalScopes()->count())->toBe(0)
+        ->and(CustomerAccount::query()->count())->toBe(0);
 });

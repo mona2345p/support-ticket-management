@@ -3,13 +3,12 @@
 namespace App\Filament\Admin\Resources\UserResource\Pages;
 
 use App\Actions\AssignApplicationRole;
-use App\Actions\ManageDepartmentMembership;
 use App\Filament\Admin\Resources\UserResource;
 use App\Models\User;
-use App\Support\Access\AccessContext;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class CreateUser extends CreateRecord
 {
@@ -28,18 +27,29 @@ class CreateUser extends CreateRecord
             $data['confirm_deactivation_without_reassignment'],
         );
 
-        return DB::transaction(function () use ($data, $role, $active, $departmentIds): Model {
-            $user = User::query()->create($data);
+        try {
+            return DB::transaction(function () use ($data, $role, $active, $departmentIds): Model {
+                $user = User::query()->create($data);
 
-            $user->forceFill(['active' => $active])->save();
+                $user->forceFill(['active' => $active])->save();
 
-            app(AssignApplicationRole::class)->execute($user, $role);
+                app(AssignApplicationRole::class)->execute($user, $role, departmentIds: $departmentIds);
 
-            if ($role === AccessContext::ROLE_AGENT) {
-                app(ManageDepartmentMembership::class)->execute($user, $departmentIds);
-            }
+                return $user->refresh();
+            });
+        } catch (ValidationException $exception) {
+            throw $this->mapValidationExceptionToForm($exception);
+        }
+    }
 
-            return $user->refresh();
-        });
+    private function mapValidationExceptionToForm(ValidationException $exception): ValidationException
+    {
+        return ValidationException::withMessages(
+            collect($exception->errors())
+                ->mapWithKeys(fn (array $messages, string $field): array => [
+                    in_array(explode('.', $field)[0], ['role', 'department_ids'], true) ? "data.{$field}" : $field => $messages,
+                ])
+                ->all()
+        );
     }
 }

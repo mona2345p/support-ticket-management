@@ -7,7 +7,6 @@ use App\Enums\CustomerAccountStatus;
 use App\Models\Customer;
 use App\Models\CustomerAccount;
 use App\Models\User;
-use App\Support\Access\AccessContext;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
@@ -54,9 +53,6 @@ final class RegisterCustomer
                 'active' => true,
             ]);
 
-            $user = app(AssignApplicationRole::class)
-                ->execute($user, AccessContext::ROLE_CUSTOMER);
-
             $customer = Customer::query()->create([
                 'name' => $validated['name'],
                 'contact_identity' => $validated['contact_identity'],
@@ -71,6 +67,9 @@ final class RegisterCustomer
             $account->approved_by_user_id = null;
             $account->approved_at = null;
             $account->save();
+
+            $user = app(AssignApplicationRole::class)
+                ->assignCustomerRoleToNewUser($user);
 
             return [
                 'customer' => $customer,

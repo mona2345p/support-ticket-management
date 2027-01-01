@@ -13,6 +13,7 @@ use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\QueryException;
 use Illuminate\Validation\ValidationException;
+use Spatie\Permission\Exceptions\RoleDoesNotExist;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
@@ -349,3 +350,18 @@ it('maintains existing customer links and records', function () {
         ->and($ticket->fresh()->getKey())->toBe($ticketId)
         ->and($ticket->fresh()->customer_id)->toBe($customer->id);
 });
+
+it('saves nothing when the customer role cannot be assigned during provisioning', function (CustomerAccountStatus $status) {
+    $admin = ($this->makeActor)('Admin');
+    Role::findByName('Customer')->delete();
+
+    expect(fn () => ($this->provisionCustomer)($admin, $status))
+        ->toThrow(RoleDoesNotExist::class);
+
+    expect(User::query()->pluck('id')->all())->toBe([$admin->id])
+        ->and(Customer::withoutGlobalScopes()->count())->toBe(0)
+        ->and(CustomerAccount::query()->count())->toBe(0);
+})->with([
+    'pending' => [CustomerAccountStatus::Pending],
+    'active' => [CustomerAccountStatus::Active],
+]);

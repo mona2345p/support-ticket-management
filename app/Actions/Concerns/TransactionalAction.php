@@ -4,6 +4,8 @@ namespace App\Actions\Concerns;
 
 use App\Exceptions\TicketConcurrencyException;
 use App\Models\Ticket;
+use App\Models\User;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
@@ -30,6 +32,27 @@ trait TransactionalAction
         }
 
         return $ticket;
+    }
+
+    protected function lockUser(User $user): User
+    {
+        return User::query()
+            ->whereKey($user->getKey())
+            ->lockForUpdate()
+            ->firstOrFail();
+    }
+
+    /**
+     * Lock the user with lockUser() first.
+     *
+     * @return Collection<int, Ticket>
+     */
+    protected function lockOpenAssignedTickets(User $user): Collection
+    {
+        return $user->openAssignedTickets()
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
     }
 
     protected function incrementTicketVersion(Model $ticket): void

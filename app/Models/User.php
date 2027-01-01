@@ -4,6 +4,7 @@ namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use App\Enums\CustomerAccountStatus;
+use App\Enums\TicketStatus;
 use App\Support\Access\AccessContext;
 use Database\Factories\UserFactory;
 use Filament\Models\Contracts\FilamentUser;
@@ -57,6 +58,16 @@ class User extends Authenticatable implements FilamentUser
     public function assignedTickets(): HasMany
     {
         return $this->hasMany(Ticket::class, 'assignee_user_id');
+    }
+
+    /**
+     * Every open ticket assigned to this user, whoever is signed in.
+     */
+    public function openAssignedTickets(): HasMany
+    {
+        return $this->assignedTickets()
+            ->withoutGlobalScopes()
+            ->whereNotIn('status', [TicketStatus::Resolved, TicketStatus::Closed]);
     }
 
     public function ticketComments(): HasMany

@@ -67,9 +67,6 @@ final class CreateCustomerAccount
                 'active' => true,
             ]);
 
-            $user = app(AssignApplicationRole::class)
-                ->execute($user, AccessContext::ROLE_CUSTOMER);
-
             $customer = Customer::query()->create([
                 'name' => $validated['name'],
                 'contact_identity' => $validated['contact_identity'],
@@ -90,6 +87,9 @@ final class CreateCustomerAccount
                 ? now()
                 : null;
             $account->save();
+
+            $user = app(AssignApplicationRole::class)
+                ->execute($user, AccessContext::ROLE_CUSTOMER, $actor);
 
             return [
                 'customer' => $customer,

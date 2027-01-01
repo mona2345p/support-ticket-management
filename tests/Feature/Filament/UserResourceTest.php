@@ -12,6 +12,8 @@ use App\Models\TicketActivity;
 use App\Models\TicketComment;
 use App\Models\User;
 use Filament\Facades\Filament;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Livewire\Livewire;
 use Spatie\Permission\Models\Role;
@@ -381,4 +383,153 @@ it('leaves Supervisor departments unchanged when editing the user', function () 
 
     expect($supervisor->fresh()->name)->toBe('Renamed Supervisor')
         ->and($supervisor->departments()->pluck('departments.id')->all())->toBe([$department->id]);
+});
+
+it('clears the departments of an Agent when the role is changed on the edit page', function (string $newRole) {
+    $agent = User::factory()->create(['active' => true]);
+    $agent->assignRole('Agent');
+    $agent->departments()->attach(Department::factory()->count(2)->create()->modelKeys());
+
+    Livewire::test(EditUser::class, ['record' => $agent->id])
+        ->set('data.role', $newRole)
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($agent->fresh()->getRoleNames()->all())->toBe([$newRole])
+        ->and($agent->departments()->count())->toBe(0);
+})->with(['Supervisor', 'Admin']);
+
+it('shows a role error when an Agent with an open ticket changes role and saves nothing', function (string $newRole) {
+    $department = Department::factory()->create();
+    $agent = User::factory()->create(['name' => 'Original Name', 'active' => true]);
+    $agent->assignRole('Agent');
+    $agent->departments()->attach($department);
+
+    if ($newRole === 'Customer') {
+        CustomerAccount::factory()->active($this->admin)->create(['user_id' => $agent->id]);
+    }
+
+    $ticket = Ticket::factory()->forDepartment($department)->assignedTo($agent)->create();
+    $ticketBefore = $ticket->fresh()->getAttributes();
+
+    Livewire::test(EditUser::class, ['record' => $agent->id])
+        ->set('data.name', 'Changed Name')
+        ->set('data.role', $newRole)
+        ->call('save')
+        ->assertHasFormErrors(['role']);
+
+    expect($agent->fresh()->name)->toBe('Original Name')
+        ->and($agent->fresh()->getRoleNames()->all())->toBe(['Agent'])
+        ->and($agent->departments()->pluck('departments.id')->all())->toBe([$department->id])
+        ->and($ticket->fresh()->getAttributes())->toBe($ticketBefore);
+})->with(['Supervisor', 'Admin', 'Customer']);
+
+it('shows a departments error when removing a department with open tickets of the Agent and saves nothing', function () {
+    [$kept, $removed] = Department::factory()->count(2)->create();
+    $agent = User::factory()->create(['name' => 'Original Name', 'active' => true]);
+    $agent->assignRole('Agent');
+    $agent->departments()->attach([$kept->id, $removed->id]);
+    $ticket = Ticket::factory()->forDepartment($removed)->assignedTo($agent)->create();
+    $ticketBefore = $ticket->fresh()->getAttributes();
+
+    Livewire::test(EditUser::class, ['record' => $agent->id])
+        ->set('data.name', 'Changed Name')
+        ->set('data.department_ids', [$kept->id])
+        ->call('save')
+        ->assertHasFormErrors(['department_ids']);
+
+    expect($agent->fresh()->name)->toBe('Original Name')
+        ->and($agent->departments()->pluck('departments.id')->all())->toEqualCanonicalizing([$kept->id, $removed->id])
+        ->and($ticket->fresh()->getAttributes())->toBe($ticketBefore);
+});
+
+it('shows a departments error when every department of an Agent is removed', function () {
+    $department = Department::factory()->create();
+    $agent = User::factory()->create(['active' => true]);
+    $agent->assignRole('Agent');
+    $agent->departments()->attach($department);
+
+    Livewire::test(EditUser::class, ['record' => $agent->id])
+        ->set('data.department_ids', [])
+        ->call('save')
+        ->assertHasFormErrors(['department_ids' => 'required']);
+
+    expect($agent->departments()->pluck('departments.id')->all())->toBe([$department->id]);
+});
+
+it('shows a role error when creating a Customer on the users page and saves nothing', function () {
+    Livewire::test(CreateUser::class)
+        ->set('data.name', 'New Customer')
+        ->set('data.email', 'new-customer@example.test')
+        ->set('data.password', 'password')
+        ->set('data.role', 'Customer')
+        ->call('create')
+        ->assertHasFormErrors(['role']);
+
+    expect(User::query()->where('email', 'new-customer@example.test')->exists())->toBeFalse();
+});
+
+it('shows a departments error raised while creating an Agent and saves nothing', function () {
+    $department = Department::factory()->create();
+
+    // The department disappears after the form is validated.
+    User::created(fn () => Department::query()->whereKey($department->id)->delete());
+
+    Livewire::test(CreateUser::class)
+        ->set('data.name', 'New Agent')
+        ->set('data.email', 'new-agent@example.test')
+        ->set('data.password', 'password')
+        ->set('data.role', 'Agent')
+        ->set('data.department_ids', [$department->id])
+        ->call('create')
+        ->assertHasFormErrors(['department_ids.0']);
+
+    expect(User::query()->where('email', 'new-agent@example.test')->exists())->toBeFalse();
+});
+
+it('keeps a Customer with no account editable on the users page', function () {
+    $user = User::factory()->create(['name' => 'Original Name', 'active' => true]);
+    $user->assignRole('Customer');
+
+    Livewire::test(EditUser::class, ['record' => $user->id])
+        ->set('data.name', 'Changed Name')
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($user->fresh()->name)->toBe('Changed Name')
+        ->and($user->fresh()->getRoleNames()->all())->toBe(['Customer']);
+});
+
+it('shows a departments error when a selected department disappears while saving an Agent', function () {
+    [$kept, $removed] = Department::factory()->count(2)->create();
+    $agent = User::factory()->create(['name' => 'Original Name', 'active' => true]);
+    $agent->assignRole('Agent');
+    $agent->departments()->attach($kept);
+
+    // The role is saved after the form is validated and before the departments are.
+    DB::listen(function (QueryExecuted $query) use ($removed): void {
+        if (str_starts_with($query->sql, 'delete from "model_has_roles"')) {
+            Department::query()->whereKey($removed->id)->delete();
+        }
+    });
+
+    Livewire::test(EditUser::class, ['record' => $agent->id])
+        ->set('data.name', 'Changed Name')
+        ->set('data.department_ids', [$kept->id, $removed->id])
+        ->call('save')
+        ->assertHasFormErrors(['department_ids.1'])
+        ->assertSee('The selected department_ids.1 is invalid.');
+
+    expect($agent->fresh()->name)->toBe('Original Name')
+        ->and($agent->departments()->pluck('departments.id')->all())->toBe([$kept->id]);
+});
+
+it('still lets an Admin deactivate their own account', function () {
+    Livewire::test(EditUser::class, ['record' => $this->admin->id])
+        ->set('data.active', false)
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($this->admin->fresh()->active)->toBeFalse()
+        ->and($this->admin->fresh()->getRoleNames()->all())->toBe(['Admin']);
 });

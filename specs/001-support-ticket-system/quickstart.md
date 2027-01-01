@@ -174,6 +174,16 @@ Expected: [contracts/exports.md](./contracts/exports.md) holds.
 
 Expected: [contracts/authorization.md](./contracts/authorization.md) and [contracts/panel-ui.md](./contracts/panel-ui.md) hold.
 
+### 11. Agent role and department changes
+
+1. Save an Agent with no department and confirm rejection.
+2. With an open ticket assigned to an Agent, attempt to change their role to Supervisor and to Admin, and remove them from the ticket's department; confirm each is rejected and nothing changes.
+3. Reassign all of the Agent's open tickets and confirm the same changes are accepted, provided the Agent keeps at least one department when one is removed. Confirm a change to Supervisor or Admin clears their departments, that changing a Supervisor to Admin also clears theirs, and that saving a user with the same role keeps them.
+4. Confirm `Resolved` and `Closed` tickets do not block these changes and are unchanged.
+5. With the role field on the Users page, change an Admin, a Supervisor, and an Agent with no open tickets to Customer without a linked CustomerAccount, and try to create a new Customer; confirm each is rejected and no account is created.
+
+Expected: [data-model.md](./data-model.md) User rules and [contracts/authorization.md](./contracts/authorization.md) hold.
+
 ## Completion Criteria
 
 - All validation commands pass.

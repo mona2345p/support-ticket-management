@@ -27,6 +27,10 @@ it('preserves customer account and rejects direct conversion to a staff role', f
         'customer_id' => $customer->id,
     ]);
 
+    $admin = User::factory()->create(['active' => true]);
+    $admin->assignRole('Admin');
+    $this->actingAs($admin);
+
     expect(fn () => app(AssignApplicationRole::class)->execute($user, $staffRole))
         ->toThrow(ValidationException::class);
 

@@ -46,8 +46,10 @@ Report/Export Definition (query DTO; no persisted table required)
 - **Fields**: `id`, `name`, `email` (unique), `password`, `active`, `timestamps`.
 - **Role**: Exactly one of Admin, Supervisor, Agent, or Customer via Spatie Permission role assignment. Assigning zero or multiple application roles is invalid.
 - **Active semantics**: `active` controls whether the account is globally allowed to log in. It is separate from CustomerAccount approval.
-- **Relationships**: Belongs to many Departments for Supervisor scope; has one CustomerAccount when the user has the Customer role; has many created tickets, assigned tickets, comments, attachments, and ticket activities.
+- **Relationships**: Belongs to many Departments for Supervisor scope and Agent assignment eligibility; has one CustomerAccount when the user has the Customer role; has many created tickets, assigned tickets, comments, attachments, and ticket activities.
 - **Validation**: Email unique; role creation and role changes replace any existing application role; deactivation requires explicit handling of open assigned tickets; role changes take effect on the next request.
+- **Agent departments**: An Agent belongs to at least one department. Removing a department is rejected while the Agent has open tickets there.
+- **Role changes**: Changing an Agent to any other role is rejected while any open ticket is assigned to them, and clears their memberships once accepted. Any actual change to Admin or Customer clears memberships, including from Supervisor. Assigning the role a user already has keeps them. Any change to Customer also requires a Pending or Active CustomerAccount linked to that user, checked in the same transaction; the role change itself never creates one. A new user created on the Admin Users page has no account, so cannot be a Customer.
 
 ### Role
 
@@ -68,7 +70,7 @@ Report/Export Definition (query DTO; no persisted table required)
 - **Purpose**: Links a Customer-role User to a Customer record and controls Customer Panel access and ticket submission.
 - **Fields**: `id`, `user_id` (unique), `customer_id` (unique), `status`, `approved_by_user_id` (nullable), `approved_at` (nullable), `timestamps`.
 - **Status enum**: `Pending`, `Active`.
-- **Rules**: Each Customer-role User has exactly one CustomerAccount and each Customer has exactly one CustomerAccount. The linked User must have the Customer role, and the approver must be an active Admin. Self-registration is a public pre-panel action and always creates `Pending`; Admin-created accounts use the Admin-selected `Pending` or `Active`; Admin provision creates the Customer record, Customer-role User, and CustomerAccount consistently. `Active` permits Customer Panel access and ticket submission only when the linked User is also active; `Pending` denies both until an Admin activates the account. Approval does not create a ticket-approval stage.
+- **Rules**: Each Customer-role User has exactly one CustomerAccount and each Customer has exactly one CustomerAccount. Once an operation completes, the linked User must have the Customer role. Only inside the single transaction of Admin provisioning or public registration is the CustomerAccount saved just before its new User receives the Customer role; if any step fails, nothing is saved. The approver must be an active Admin. Self-registration is a public pre-panel action and always creates `Pending`; Admin-created accounts use the Admin-selected `Pending` or `Active`; Admin provision creates the Customer record, Customer-role User, and CustomerAccount consistently. `Active` permits Customer Panel access and ticket submission only when the linked User is also active; `Pending` denies both until an Admin activates the account. Approval does not create a ticket-approval stage.
 - **Relationships**: Belongs to User, Customer, and optional approving User.
 
 ### Department
