@@ -545,20 +545,24 @@ it('denies pending customer accounts access to reports', function () {
     $this->get('/supervisor/reports')->assertForbidden();
 });
 
-it('denies roles access to report pages outside their authorization', function (string $role, string $panel) {
+it('redirects roles from report pages outside their authorization to their own panel', function (string $role, string $panel) {
     $user = ($this->makeUser)($role);
 
     $this->actingAs($user);
 
-    $this->get('/'.$panel.'/reports')->assertForbidden();
+    $this->get('/'.$panel.'/reports')->assertRedirect('/'.strtolower($role));
 })->with([
     'agent to admin reports' => ['Agent', 'admin'],
     'agent to supervisor reports' => ['Agent', 'supervisor'],
-    'customer to admin reports' => ['Customer', 'admin'],
-    'customer to supervisor reports' => ['Customer', 'supervisor'],
     'supervisor to admin reports' => ['Supervisor', 'admin'],
     'admin to supervisor reports' => ['Admin', 'supervisor'],
 ]);
+
+it('denies a Customer without an account access to report pages', function (string $panel) {
+    $this->actingAs(($this->makeUser)('Customer'));
+
+    $this->get('/'.$panel.'/reports')->assertForbidden();
+})->with(['admin', 'supervisor']);
 
 /**
  * @param  array<string, int>  $counts

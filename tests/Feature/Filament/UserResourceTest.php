@@ -68,13 +68,13 @@ beforeEach(function () {
     };
 });
 
-it('denies non-admin users access to the user resource', function () {
+it('redirects non-admin users from the user resource to their own panel', function () {
     $agent = User::factory()->create(['active' => true]);
     $agent->assignRole('Agent');
 
     $this->actingAs($agent);
 
-    $this->get('/admin/users')->assertForbidden();
+    $this->get('/admin/users')->assertRedirect('/agent');
 });
 
 it('lists users for admins', function () {

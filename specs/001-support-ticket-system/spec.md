@@ -83,7 +83,7 @@ Admin, Supervisor, Agent, and Customer users each see and act only within their 
 4. **Given** any authenticated user, **When** they invoke an action they are not permitted to perform, **Then** the action is rejected with a clear error.
 5. **Given** a Supervisor, **When** they request a ticket in a department not assigned to them, **Then** access is denied or returns no records.
 6. **Given** a Customer, **When** they request another customer's ticket or an internal staff note, **Then** access is denied and no details are revealed.
-7. **Given** a Customer, **When** they attempt to open a staff panel, **Then** access is denied.
+7. **Given** a signed-in Customer with an Active CustomerAccount, **When** they attempt to open a staff panel, **Then** they are redirected to their Customer Panel without seeing any staff content; a signed-in user who cannot access any panel receives a 403 response instead.
 8. **Given** an internal staff note on a customer's ticket, **When** the customer requests it by any path, **Then** access is denied by the server and no note content is revealed.
 9. **Given** an attachment on another customer's ticket, **When** a Customer requests the file by any path including direct download, **Then** the server denies access and reveals no file content.
 10. **Given** a Customer with no tickets in a Supervisor's assigned departments, **When** the Supervisor requests the full customer record, **Then** the request is denied or returns no records; the Supervisor may still select that Active customer for first-ticket creation using only the minimum customer information needed.

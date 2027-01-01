@@ -4,6 +4,8 @@ use App\Enums\CustomerAccountStatus;
 use App\Models\Customer;
 use App\Models\CustomerAccount;
 use App\Models\User;
+use Filament\Pages\Dashboard;
+use Livewire\Mechanisms\HandleRequests\HandleRequests;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 
@@ -54,25 +56,25 @@ it('allows each role to access only its own panel dashboard', function (string $
     'customer' => ['Customer', 'customer'],
 ]);
 
-it('denies a Customer access to all staff panels with a neutral forbidden response', function (string $panelId) {
+it('redirects a Customer from every staff panel to the customer panel', function (string $panelId) {
     $user = ($this->makeUser)('Customer');
     ($this->makeCustomer)($user, CustomerAccountStatus::Active, true);
 
     $this->actingAs($user);
 
-    $this->get('/'.$panelId)->assertForbidden();
+    $this->get('/'.$panelId)->assertRedirect('/customer');
 })->with([
     'admin' => ['admin'],
     'supervisor' => ['supervisor'],
     'agent' => ['agent'],
 ]);
 
-it('denies staff roles access to other panels (including customer panel)', function (string $role, string $panelId) {
+it('redirects staff roles from other panels to their own panel', function (string $role, string $panelId) {
     $user = ($this->makeUser)($role);
 
     $this->actingAs($user);
 
-    $this->get('/'.$panelId)->assertForbidden();
+    $this->get('/'.$panelId)->assertRedirect('/'.strtolower($role));
 })->with([
     'admin to supervisor' => ['Admin', 'supervisor'],
     'admin to agent' => ['Admin', 'agent'],
@@ -118,4 +120,65 @@ it('denies a zero-role active user access to every panel by default', function (
 
 it('allows guest access to the customer register page (pre-panel surface)', function () {
     $this->get('/customer/register')->assertOk();
+});
+
+it('sends guests to the login page of the panel they opened', function (string $panelId) {
+    $this->get('/'.$panelId)->assertRedirect("/{$panelId}/login");
+    $this->get("/{$panelId}/login")->assertOk();
+})->with(['admin', 'supervisor', 'agent', 'customer']);
+
+it('sends a signed-in user from the login page of another panel to their own panel', function (string $role, string $panelId) {
+    $this->actingAs(($this->makeUser)($role));
+
+    $this->get("/{$panelId}/login")->assertRedirect('/'.$panelId);
+    $this->get('/'.$panelId)->assertRedirect('/'.strtolower($role));
+})->with([
+    'agent to admin' => ['Agent', 'admin'],
+    'supervisor to customer' => ['Supervisor', 'customer'],
+    'admin to agent' => ['Admin', 'agent'],
+]);
+
+it('redirects from a page inside another panel without showing it', function () {
+    $this->actingAs(($this->makeUser)('Agent'));
+
+    $this->get('/admin/users')->assertRedirect('/agent');
+    $this->get('/agent')->assertOk();
+});
+
+it('keeps the forbidden response for JSON requests to another panel', function () {
+    $this->actingAs(($this->makeUser)('Agent'));
+
+    $this->getJson('/admin')->assertForbidden();
+});
+
+it('forbids Livewire requests from a user who lost access to the panel', function () {
+    $user = ($this->makeUser)('Admin');
+    $this->actingAs($user);
+
+    $page = $this->get('/admin')->assertOk()->getContent();
+    preg_match_all('/wire:snapshot="([^"]+)"/', $page, $matches);
+
+    $snapshot = collect($matches[1])
+        ->map(fn (string $encoded): string => html_entity_decode($encoded, ENT_QUOTES))
+        ->sole(fn (string $decoded): bool => json_decode($decoded, true)['memo']['name'] === app('livewire.factory')->resolveComponentName(Dashboard::class));
+
+    $sendLivewireRequest = function () use ($snapshot) {
+        app('livewire')->flushState();
+
+        return $this->call('POST', app(HandleRequests::class)->getUpdateUri(), server: [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_LIVEWIRE' => '1',
+            'HTTP_ACCEPT' => '*/*',
+        ], content: json_encode([
+            '_token' => csrf_token(),
+            'components' => [['snapshot' => $snapshot, 'updates' => [], 'calls' => []]],
+        ]));
+    };
+
+    $sendLivewireRequest()->assertOk();
+
+    $user->syncRoles(['Agent']);
+    $this->actingAs($user->fresh());
+
+    $sendLivewireRequest()->assertForbidden();
 });
